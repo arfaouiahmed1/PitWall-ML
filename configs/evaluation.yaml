@@ -1,0 +1,32 @@
+extends: base.yaml
+
+# Honest evaluation: the last 3 races of the calendar are the untouched final test.
+# load_config merges one level only, so the production pace params are repeated here.
+data:
+  silver_path: data/silver
+  schedule_path: configs/season_schedule.json
+  require_real_data: true
+
+training:
+  test_races: 3
+  validation_races: 2
+  random_state: 42
+
+models:
+  pace:
+    type: lightgbm
+    quantile_alphas: [0.1, 0.5, 0.9]
+    params:
+      objective: regression
+      metric: mae
+      boosting_type: gbdt
+      num_leaves: 63
+      learning_rate: 0.03
+      feature_fraction: 0.8
+      bagging_fraction: 0.8
+      bagging_freq: 5
+      reg_alpha: 0.1
+      reg_lambda: 0.1
+      verbose: -1
+      n_estimators: 1000
+      early_stopping_rounds: 50
