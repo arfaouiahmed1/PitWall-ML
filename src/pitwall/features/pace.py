@@ -143,13 +143,13 @@ def _normalize_session_cols(df: pl.DataFrame) -> pl.DataFrame:
         for cand in ["lap_start_iso", "date", "timestamp"]:
             if cand in df.columns:
                 try:
-                    df = df.with_columns(pl.col(cand).cast(pl.Datetime).alias("lap_start"))
+                    df = df.with_columns(datetime_expr(df, cand).alias("lap_start"))
                     break
                 except Exception:
                     continue
     else:
         with contextlib.suppress(Exception):
-            df = df.with_columns(pl.col("lap_start").cast(pl.Datetime))
+            df = df.with_columns(datetime_expr(df, "lap_start"))
     # ensure circuit columns exist for energy mapping
     if "circuit_short_name" not in df.columns and "circuit_id" in df.columns:
         df = df.with_columns(pl.col("circuit_id").cast(pl.Utf8).alias("circuit_short_name"))
@@ -185,7 +185,7 @@ def _normalize_weather_df(weather: pl.DataFrame) -> pl.DataFrame | None:
     if date_col != "date":
         w = w.rename({date_col: "date"})
     try:
-        w = w.with_columns(pl.col("date").cast(pl.Datetime))
+        w = w.with_columns(datetime_expr(w, "date"))
     except Exception:
         return None
     # track temp
@@ -268,6 +268,13 @@ def _normalize_weather_df(weather: pl.DataFrame) -> pl.DataFrame | None:
     w = w.select([c for c in keep if c in w.columns])
     w = w.sort(["session_id", "date"])
     return w
+
+
+def datetime_expr(df: pl.DataFrame, col: str) -> pl.Expr:
+    """Column as naive UTC Datetime. Polars 2.0 dropped casting strings, so parse them."""
+    if df.schema[col] == pl.String:
+        return pl.col(col).str.to_datetime(time_zone="UTC", strict=False).dt.replace_time_zone(None)
+    return pl.col(col).cast(pl.Datetime)
 
 
 def _apply_weather_join(df: pl.DataFrame, weather: pl.DataFrame | None) -> pl.DataFrame:
