@@ -25,4 +25,4 @@ Nothing is built or pushed by hand.
 
 ## Not yet tested
 
-The workflow has not run. The `imgURL` query parameter on the deploy hook, and the package visibility step, should be confirmed on the first tag, ideally a `-rc` style dry run against a throwaway service.
+The workflow has not run. The `imgURL` query parameter on the deploy hook, and the package visibility step, should be confirmed on the first tag, ideally against a throwaway service first.
