@@ -33,34 +33,48 @@ The frontend replays historical race sessions at 20x speed through the same pipe
 
 ## Results
 
-### Sub-Second Hybrid Architecture Benchmark
+<!-- results:start -->
 
-Evaluated on held-out 2026 clean race laps:
+### Final test: the last races of the calendar
 
-| Architecture | Target Formulation | MAE (s) | MAE (ms) | 80% Coverage |
-|:---|:---|---:|---:|---:|
-| Absolute LightGBM (Old) | Absolute lap time ($y_{t+1}$) | 1.424 s | 1,424.0 ms | 78.3% |
-| Last-Lap Baseline | $y_{t+1} = y_t$ | 0.419 s | 419.2 ms | — |
-| Sector Chain Model | Chained $S_1 \to S_2 \to S_3$ | 0.383 s | 382.7 ms | — |
-| **Two-Stage Hybrid V3** | **Physics + Quantile Residual** | **0.302 s** | **301.8 ms** | **78.9%** |
+Test races (never used for training, tuning or calibration): Las Vegas 2025, Qatar 2025, Abu Dhabi 2025. 2,710 laps, every lap whose next lap is a clean racing lap. Training used 43 earlier races. Seed 42. Commit `90e7cde`.
 
-### Cross-Circuit Generalization (Leave-One-GP-Out, 18,336 Laps)
+| Model | MAE (s) |
+|---|---|
+| Persistence (next lap = this lap) | 0.442 |
+| Point LightGBM, absolute lap time | 0.742 |
+| Hybrid (physics + quantile residual) | 0.381 |
 
-To verify generalization, models were evaluated across 8 distinct circuit archetypes. In each run, the model was trained on historical data from all *other* circuits and evaluated on the held-out GP:
+The hybrid beats persistence by 13.8% (95% bootstrap interval of the MAE difference: -0.070 to -0.051 s, resampling laps). Its raw 80% interval covers 76.6% of laps. The conformal-calibrated quantile model covers 87.7% (target 80%).
 
-| Circuit | Archetype | Test Laps | LastLap | Absolute | SectorChain | Hybrid V3 | Gain vs Abs |
-|:---|:---|---:|---:|---:|---:|---:|---:|
-| **Monza** | Low-Downforce High-Speed | 3,361 | 334.9 ms | 10,968.4 ms | 296.1 ms | **294.0 ms** | **+97.3%** |
-| **Suzuka** | High-Speed Flowing S-Curves | 887 | 383.7 ms | 2,747.7 ms | 374.4 ms | **343.9 ms** | **+87.5%** |
-| **Shanghai** | Technical Long-Straight | 2,329 | 340.5 ms | 6,775.3 ms | 312.7 ms | **299.7 ms** | **+95.6%** |
-| **Melbourne** | Semi-Street High-Speed | 2,675 | 438.7 ms | 6,569.9 ms | 424.1 ms | **386.4 ms** | **+94.1%** |
-| **Miami** | Street High-Speed Straights | 2,460 | 336.7 ms | 2,302.8 ms | 314.5 ms | **292.4 ms** | **+87.3%** |
-| **Silverstone** | Extreme Lateral G-Force | 1,092 | 576.6 ms | 4,841.8 ms | 872.2 ms | **642.0 ms** | **+86.7%** |
-| **Spa** | Elevation & High Speed | 3,397 | 396.0 ms | 7,089.6 ms | 410.2 ms | **357.1 ms** | **+95.0%** |
-| **Monaco** | Tight Low-Speed Street | 2,135 | 546.8 ms | 2,995.8 ms | 592.8 ms | **533.0 ms** | **+82.2%** |
-| **MACRO AVG** | **Cross-Circuit Generalization** | **18,336** | **419.2 ms** | **5,536.4 ms** | **449.6 ms** | **393.6 ms** | **+92.9%** |
+| Test race | Laps | Persistence MAE (s) | Hybrid MAE (s) |
+|---|---|---|---|
+| Las Vegas 2025 | 726 | 0.382 | 0.335 |
+| Qatar 2025 | 902 | 0.455 | 0.391 |
+| Abu Dhabi 2025 | 1,082 | 0.472 | 0.404 |
 
-![gp generalization](docs/img/gp_generality_benchmark.png)
+Other heads on the same races: pit-stop AUC 0.849, tyre-life MAE 1.57 laps.
+
+**Why not the old 0.30 s figure?** It scored only laps where the next lap differed from this one by under 2.5 s, a filter that uses the answer. On that subset the hybrid scores 0.263 s against 0.298 s for persistence (2,628 of 2,710 laps). It is reported here for comparison, not as the result.
+
+### Unseen circuit: leave-one-Grand-Prix-out
+
+Each circuit is held out (both seasons) and models train on the others. This tests transfer to a new track, not forecasting, so it ignores race order. 8 circuits, 15,192 test laps, all valid-target laps.
+
+| Circuit | Laps | Persistence (ms) | Hybrid (ms) | Hybrid 80% coverage |
+|---|---|---|---|---|
+| Monza | 1,803 | 539.1 | 477.0 | 75.2% |
+| Suzuka | 1,729 | 615.8 | 602.1 | 73.2% |
+| Shanghai | 1,625 | 492.9 | 466.2 | 73.6% |
+| Melbourne | 1,301 | 688.9 | 577.3 | 72.4% |
+| Miami | 1,705 | 440.0 | 407.8 | 78.9% |
+| Silverstone | 1,193 | 928.7 | 900.9 | 61.0% |
+| Spa | 3,616 | 645.4 | 604.5 | 69.7% |
+| Monaco | 2,220 | 667.3 | 620.3 | 55.3% |
+| **Macro average** | | 627.3 | 582.0 | 69.9% |
+
+<!-- results:end -->
+
 ### Model bakeoff
 ![model bakeoff](docs/img/bakeoff.png)
 
