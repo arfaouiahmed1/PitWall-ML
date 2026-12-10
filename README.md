@@ -3,7 +3,7 @@
 F1 lap-time forecasting and race strategy tool. Pulls timing + telemetry data from OpenF1, trains a quantile LightGBM model, and streams predictions to a Next.js dashboard.
 
 [![CI](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/ci.yml/badge.svg)](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/ci.yml)
-[![Deploy](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/deploy.yml/badge.svg)](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/deploy.yml)
+[![Deploy](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/deploy-pages.yml)
 
 **Demo:** https://arfaouiahmed1.github.io/PitWall-ML/
 
@@ -86,7 +86,7 @@ To verify generalization, models were evaluated across 8 distinct circuit archet
 make bootstrap
 
 # ingest data
-python -m pitwall.ingest.cli --season 2024
+python -m pitwall.ingest.cli --year 2024
 
 # train
 python -m pipelines.train --config configs/production.yaml --output-dir artifacts/candidate

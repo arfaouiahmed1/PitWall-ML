@@ -65,3 +65,12 @@ data/cache/
 .hermes/
 skills-lock.json
 .omo/run-continuation/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local handoff notes
+STATE.md
+CLAUDE.md
