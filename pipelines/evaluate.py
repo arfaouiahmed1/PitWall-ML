@@ -50,9 +50,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/evaluation.yaml")
     parser.add_argument("--model-dir", type=Path, default=Path("artifacts/eval"))
-    parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--output", type=Path, default=Path("results/report.json"))
     args = parser.parse_args()
-    output = args.output or args.model_dir / "report.json"
+    output = args.output
 
     cfg = load_config(args.config)
     training = cfg["training"]
@@ -106,6 +106,7 @@ def main() -> None:
         },
         "per_test_race": per_race,
     }
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(report["metrics"], indent=2))
 

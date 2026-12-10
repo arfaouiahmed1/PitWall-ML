@@ -1,4 +1,4 @@
-.PHONY: bootstrap services services-all ingest ingest-bronze features train-pace evaluate mlops-loop mlops-status validate monitoring test test-all lint format clean api web docker-build
+.PHONY: reproduce reproduce-check bootstrap services services-all ingest ingest-bronze features train-pace evaluate mlops-loop mlops-status validate monitoring test test-all lint format clean api web docker-build
 
 PY := python
 PIP := pip
@@ -29,6 +29,14 @@ features:
 
 train-pace:
 	$(PY) -m pipelines.train --config configs/development.yaml
+
+# Regenerates every number in README.md and docs/RESULTS.md from scratch (a few minutes, CPU only).
+reproduce:
+	$(PY) scripts/reproduce.py
+
+# Fails when README.md or docs/RESULTS.md disagree with results/*.json.
+reproduce-check:
+	$(PY) scripts/render_results.py --check
 
 evaluate:
 	$(PY) -c "from pitwall.registry.promotion import check_promotion_from_files; import json; print(json.dumps(check_promotion_from_files('artifacts/champion/metrics.json', 'artifacts/candidate/metrics.json'), indent=2))"

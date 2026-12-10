@@ -16,12 +16,17 @@ from pitwall.models.pace.hybrid_model import HybridPaceModel
 from pitwall.models.pace.sector_chain import SectorChainModel
 
 SILVER_DIR = pathlib.Path("data/silver/laps")
-OUT_FILE = pathlib.Path("artifacts/benchmark_generality.json")
+OUT_FILE = pathlib.Path("results/benchmark_generality.json")
 
 # 8 representative circuit archetypes
 CIRCUIT_TARGETS = [
     {"name": "Monza", "pattern": "Italian", "type": "Low-Downforce High-Speed"},
-    {"name": "Suzuka", "pattern": "Suzuka", "type": "High-Speed Flowing S-Curves"},
+    {
+        "name": "Suzuka",
+        "pattern": "Suzuka",
+        "alt_pattern": "Japanese",
+        "type": "High-Speed Flowing S-Curves",
+    },
     {
         "name": "Shanghai",
         "pattern": "Chinese",
@@ -97,12 +102,9 @@ def run_benchmark() -> None:
     print("Building Gold features with sector momentum & target deltas...")
     full_gold = build_pace_features(full_silver)
 
-    # Filter clean racing laps with valid delta target (<2.5s)
-    clean_gold = (
-        full_gold.filter(pl.col("is_valid_training_lap_target"))
-        .filter(pl.col("next_clean_lap_s").is_not_null())
-        .filter((pl.col("next_clean_lap_s") - pl.col("lap_time_s")).abs() < 2.5)
-    )
+    # Test laps: every valid-target lap. Filtering them on the label size (the old
+    # |next - current| < 2.5 s) removed the hardest laps and flattered the score.
+    clean_gold = full_gold.filter(pl.col("is_valid_training_lap_target"))
     print(f"Clean racing laps available: {len(clean_gold):,}")
 
     features = [
@@ -137,7 +139,8 @@ def run_benchmark() -> None:
         # Identify test slice
         test_mask = clean_gold["session_id"].str.contains(f"{p1}|{p2}")
         test_df = clean_gold.filter(test_mask)
-        train_df = clean_gold.filter(~test_mask)
+        # Training rows may drop large jumps: that only uses training labels.
+        train_df = clean_gold.filter(~test_mask & pl.col("target_delta_s").is_not_null())
 
         if len(test_df) < 50:
             print(f"\n[SKIP] {circuit_name}: insufficient clean laps ({len(test_df)})")
@@ -259,6 +262,7 @@ def run_benchmark() -> None:
             ),
         },
     }
+    OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(OUT_FILE, "w") as f:
         json.dump(summary, f, indent=2)
 
