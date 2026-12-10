@@ -4,6 +4,8 @@ The README covers what this system does and how to run it. This document covers 
 
 Everything here is grounded. The execution ledger (`.omo/start-work/ledger.jsonl`) records each phase and its verification commands, the git history timestamps the decisions, and the metric artifacts under `artifacts/` hold every number quoted below. If a claim has no source, it does not appear in this document.
 
+> Historical log. The figures below predate the calendar-ordered split and the unfiltered test set; they are kept as the record of what was measured then. Current results are in [RESULTS.md](RESULTS.md).
+
 ## Results first, because that is the whole story
 
 Three snapshots of the same pace model, in the order they happened:

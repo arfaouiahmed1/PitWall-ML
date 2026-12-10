@@ -1,37 +1,20 @@
 # PitWall ML
 
-F1 lap-time forecasting and race strategy tool. Pulls timing + telemetry data from OpenF1, trains a quantile LightGBM model, and streams predictions to a Next.js dashboard.
+Next-lap time forecasting for Formula 1 races, with 80% intervals, served by a FastAPI backend and a Next.js dashboard that replays past races.
 
 [![CI](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/ci.yml/badge.svg)](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/ci.yml)
-[![Deploy](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/deploy-pages.yml)
 
-**Demo:** https://arfaouiahmed1.github.io/PitWall-ML/
+Demo: https://arfaouiahmed1.github.io/PitWall-ML/
 
----
+## What it predicts
 
-## What it does
+Given the laps so far, the model predicts the time of the driver's next clean lap. It adds a physics term (fuel burn, tyre wear by compound) to a LightGBM model of the residual, and wraps the result in quantile intervals. Separate heads predict pit stops and tyre life. A Monte Carlo simulator compares pit strategies.
 
-- Predicts next clean lap time with 80% confidence intervals (q10/q50/q90) using LightGBM + conformal calibration
-- Runs a Monte Carlo strategy simulator — pick a pit lap, compound, and push level, get a win probability delta
-- Detects opponent undercut windows based on gap and tyre age
-- Estimates safety car probability per lap using historical circuit rates
-- Tracks 2025→2026 regulation drift (Wasserstein, KS, PSI) so the model knows when old data goes stale
-
-The frontend replays historical race sessions at 20x speed through the same pipeline that live data would use, so it works without a paid F1 subscription.
-
-## Stack
-
-| Layer | Tech |
-|---|---|
-| Data ingestion | FastF1, OpenF1 API, Polars |
-| Feature store | Polars point-in-time joins, Parquet |
-| Models | LightGBM (quantile + point), CatBoost, conformal calibration |
-| Serving | FastAPI, WebSockets |
-| Frontend | Next.js 14, Tailwind |
-| Observability | Prometheus, Grafana |
-| Experiment tracking | MLflow |
+The data is 48 Grand Prix races from the 2024 and 2025 seasons, tracked in `data/bronze`.
 
 ## Results
+
+Every number below is rendered from `results/*.json` by `scripts/render_results.py`. Nothing is typed by hand, and CI fails if the README and the JSON disagree.
 
 <!-- results:start -->
 
@@ -75,55 +58,32 @@ Each circuit is held out (both seasons) and models train on the others. This tes
 
 <!-- results:end -->
 
-### Model bakeoff
-![model bakeoff](docs/img/bakeoff.png)
+### What these numbers do not show
 
-### Feature importance (SHAP)
-![shap importance](docs/img/shap.png)
+- The final test is three races from one season. A different set of races could rank the models differently.
+- The persistence baseline is hard to beat on a short horizon. The hybrid's gain over it is real but modest, and the plain point model does not beat it.
+- Interval coverage is below the 80% target on unseen circuits.
+- Leave-one-GP-out ignores race order on purpose. It measures transfer to a new track, not forecasting.
+- The 2026 season is not evaluated here. The repo holds only a few 2026 events, mostly testing.
+- Earlier versions of this README reported a lower error on a subset chosen using the answer. See the note under the first table.
 
-### LOFO ablation — what each feature group contributes
-![feature ablation](docs/img/ablation.png)
-
-### Subgroup MAE by compound and stint
-![subgroup errors](docs/img/subgroups.png)
-
-### Conformal calibration (CQR)
-![calibration](docs/img/calibration.png)
-
-### Lap time distributions by compound
-![lap distributions](docs/img/lap_distributions.png)
-
-## Getting started
+## Reproduce
 
 ```bash
-# install
-make bootstrap
+pip install -e ".[dev]"
+python scripts/reproduce.py     # silver lake, train, evaluate, benchmark, render (CPU, minutes)
+python scripts/render_results.py --check
+```
 
-# ingest data
-python -m pitwall.ingest.cli --year 2024
+Training is seeded, and two runs produced identical metrics apart from a latency timer. Race order comes from `configs/season_schedule.json`, because the lap data carries no usable timestamps. Features use only past laps, and `tests/leakage` checks that.
 
-# train
-python -m pipelines.train --config configs/production.yaml --output-dir artifacts/candidate
+## Run it
 
-# ablation
-python -m pipelines.ablation --config configs/production.yaml
-
-# serve API
+```bash
 uvicorn apps.api.pitwall_api.main:app --port 8000
-
-# frontend
-cd apps/web && npm install && npm run dev
+cd apps/web && npm ci && npm run dev
+docker compose --profile monitoring up --build   # API, Prometheus, Grafana
 ```
-
-Full stack with Prometheus + Grafana:
-
-```bash
-docker compose --profile monitoring up --build
-```
-
-- API docs: http://localhost:8000/docs
-- Grafana: http://localhost:3001 (admin/admin)
-- Prometheus: http://localhost:9090
 
 ## API
 
@@ -144,52 +104,21 @@ curl -X POST http://localhost:8000/whatif \
   -d '{"driver_number": 4, "target_pit_lap": 24, "target_compound": "HARD", "push_pace_delta_s": -0.2, "remaining_laps": 30, "current_lap": 20}'
 ```
 
-## Project layout
+## Layout
 
 ```
-src/pitwall/
-  features/       feature engineering (pace, pit, tyre, weather joins)
-  models/         LightGBM, CatBoost, opponent, safety car
-  evaluation/     metrics, splits, conformal calibration
-  monitoring/     Prometheus exporter, drift detection
-  simulation/     Monte Carlo engine
-apps/
-  api/            FastAPI app
-  web/            Next.js frontend
-pipelines/
-  train.py        model training + bakeoff ladder
-  ablation.py     LOFO feature ablation
-configs/
-  base.yaml
-  production.yaml
-monitoring/
-  alerts.yml      Prometheus alert rules
-  grafana/        dashboard JSON
+src/pitwall/     features, models, evaluation, monitoring, simulation
+apps/api         FastAPI service
+apps/web         Next.js dashboard
+pipelines/       train.py, evaluate.py, benchmark_gp_generality.py
+scripts/         reproduce.py, render_results.py, compare_results.py
+configs/         base.yaml, evaluation.yaml, season_schedule.json
+results/         JSON behind every published number
 ```
 
-## Notebooks
+## Release
 
-Five notebooks in `notebooks/` — run them against the actual data to see how the pipeline works end to end.
-
-| Notebook | What it covers |
-|---|---|
-| `01_data_exploration.ipynb` | Lap data quality, clean-lap filtering, compound & circuit analysis |
-| `02_feature_engineering.ipynb` | Rolling anchors, hard-compound warmup, weather joins, correlations |
-| `03_model_training_evaluation.ipynb` | Full bakeoff, residuals, calibration, subgroup errors |
-| `04_strategy_simulation.ipynb` | Monte Carlo engine, pit-window sweeps, undercut modeling |
-| `05_drift_mlops.ipynb` | 2024→2025 drift (KS, Wasserstein, PSI), promotion gates |
-
-```bash
-cd notebooks
-jupyter lab
-```
-
-## Tests
-
-```bash
-make test-all   # unit + leakage + integration + replay
-make lint       # ruff check + format
-```
+Pushing a tag `vX.Y.Z` runs the tests, publishes the API image to GitHub Container Registry and asks the host to pull that exact image. Pull requests rebuild the results and fail if a published number moves. Details in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## License
 
