@@ -6,9 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# System deps for lightgbm, psycopg2, duckdb
+# libgomp for LightGBM, curl for the health check; every Python dependency ships a wheel.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl build-essential libgomp1 \
+    curl libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md ./
