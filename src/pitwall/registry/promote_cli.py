@@ -24,7 +24,7 @@ EXIT_PROMOTED = 0
 EXIT_BLOCKED = 1
 EXIT_MISSING_INPUTS = 2
 
-BUNDLE_DIRS = ("model", "model_quantile", "model_tyre", "model_pit")
+BUNDLE_DIRS = ("model", "model_quantile", "model_tyre", "model_pit", "model_hybrid")
 BUNDLE_FILES = ("metrics.json", "splits.json", "config.json")
 
 
@@ -87,6 +87,10 @@ def promote_bundle(candidate: Path, champion: Path) -> None:
         raise FileNotFoundError(f"no bundle entries found in {candidate}")
     try:
         swap_bundle(staging, champion)
+        # A model the candidate lacks must not outlive it: the API would prefer a stale hybrid.
+        for name in BUNDLE_DIRS:
+            if not (candidate / name).is_dir():
+                shutil.rmtree(champion / name, ignore_errors=True)
     finally:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)

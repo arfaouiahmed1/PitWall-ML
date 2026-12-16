@@ -161,15 +161,15 @@ export const RaceTableRow = React.memo(function RaceTableRow({
             <div className="flex items-center gap-1 font-mono text-[11px]">
               <span className="px-1.5 py-0.5 rounded bg-pitwall-bg border border-pitwall-border text-pitwall-fog" title="Sector 1">
                 <span className="text-[9px] text-pitwall-muted mr-1">S1</span>
-                {r.sectorTimesVal.s1.toFixed(1)}
+                {r.sectorTimesVal.s1?.toFixed(1) ?? "-"}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-pitwall-bg border border-pitwall-border text-pitwall-mint" title="Sector 2">
                 <span className="text-[9px] text-pitwall-muted mr-1">S2</span>
-                {r.sectorTimesVal.s2.toFixed(1)}
+                {r.sectorTimesVal.s2?.toFixed(1) ?? "-"}
               </span>
               <span className="px-1.5 py-0.5 rounded bg-pitwall-bg border border-pitwall-border text-pitwall-fog" title="Sector 3">
                 <span className="text-[9px] text-pitwall-muted mr-1">S3</span>
-                {r.sectorTimesVal.s3.toFixed(1)}
+                {r.sectorTimesVal.s3?.toFixed(1) ?? "-"}
               </span>
             </div>
           ) : (

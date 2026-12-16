@@ -14,7 +14,6 @@ import contextlib
 import logging
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -105,6 +104,7 @@ class LiveRaceRecorder:
         event_bus: EventBus | None = None,
         quantile_model: Any = None,
         ml_model: Any = None,
+        hybrid_model: Any = None,
         tyre_model: Any = None,
         pit_model: Any = None,
         inference_fn: Callable[[RaceState, RaceEvent], dict[str, Any] | None] | None = None,
@@ -141,6 +141,7 @@ class LiveRaceRecorder:
 
         self.quantile_model = quantile_model
         self.ml_model = ml_model
+        self.hybrid_model = hybrid_model
         self.tyre_model = tyre_model
         self.pit_model = pit_model
         self.inference_fn = inference_fn
@@ -363,6 +364,9 @@ class LiveRaceRecorder:
             "duration_sector_1": s1,
             "duration_sector_2": s2,
             "duration_sector_3": s3,
+            "i1_speed": _as_float(row.get("i1_speed")),
+            "i2_speed": _as_float(row.get("i2_speed")),
+            "st_speed": _as_float(row.get("st_speed")),
             "is_pit_out_lap": row.get("is_pit_out_lap"),
             "driver_number": dn,
             "date_start": date_raw,
@@ -540,32 +544,19 @@ class LiveRaceRecorder:
             return None
 
         ds = self.state.drivers[dn]
-        if self.quantile_model is None and self.ml_model is None:
+        if not (self.hybrid_model or self.quantile_model or self.ml_model):
             return None
 
         try:
-            from pitwall.simulation.engine import _build_features_for_prediction
+            from pitwall.features.live import live_features
 
-            @dataclass
-            class _SimDriver:
-                tyre_age: int = 0
-                compound: str = "MEDIUM"
-                stint_no: int = 1
-                lap_number: int = 1
-                position: int = 0
-                gap_to_leader_s: float = 0.0
+            features = live_features([ds], self.state.session_id, self.state.total_laps)
 
-            d = _SimDriver()
-            d.tyre_age = getattr(ds, "tyre_age", 0) or 0
-            d.compound = getattr(ds, "compound", "MEDIUM") or "MEDIUM"
-            d.stint_no = getattr(ds, "stint_no", 1) or 1
-            d.lap_number = getattr(ds, "last_lap_no", 1) or 1
-            d.position = getattr(ds, "position", 0) or 0
-            d.gap_to_leader_s = getattr(ds, "gap_to_leader_s", 0.0) or 0.0
-
-            features = _build_features_for_prediction(d, race_progress=0.5)  # type: ignore
-
-            if self.quantile_model is not None:
+            # The hybrid adds a delta to the last lap, so it needs one.
+            if self.hybrid_model is not None and ds.last_lap_s is not None:
+                qd = self.hybrid_model.predict_quantiles(features)
+                q10, q50, q90 = float(qd[0.1][0]), float(qd[0.5][0]), float(qd[0.9][0])
+            elif self.quantile_model is not None:
                 qd = self.quantile_model.predict(features)
                 q10, q50, q90 = float(qd[0.1][0]), float(qd[0.5][0]), float(qd[0.9][0])
             elif self.ml_model is not None:
@@ -592,7 +583,7 @@ class LiveRaceRecorder:
 
             return prediction
         except Exception as exc:
-            logger.debug("Inference generation failed for driver %s: %s", dn, exc)
+            logger.warning("Inference generation failed for driver %s: %s", dn, exc, exc_info=True)
             return None
 
     async def _emit_event(self, event: RaceEvent, prediction: dict[str, Any] | None) -> None:

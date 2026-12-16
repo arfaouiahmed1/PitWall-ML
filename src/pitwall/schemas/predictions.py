@@ -94,6 +94,9 @@ class WhatIfRequest(BaseModel):
     simulations: int = Field(
         default=1000, ge=10, le=10000, description="Monte Carlo simulations to run"
     )
+    replay_id: str | None = Field(
+        default=None, description="Simulate a recorded race at current_lap, not the live one"
+    )
 
     @field_validator("target_compound")
     @classmethod
@@ -128,6 +131,9 @@ class WhatIfResponse(BaseModel):
     # Core spec fields
     re_entry_position_dist: dict[int, float] = Field(
         default_factory=dict, description="Projected re-entry position distribution (pos -> prob)"
+    )
+    baseline_position_dist: dict[int, float] = Field(
+        default_factory=dict, description="Finishing positions without the scripted stop"
     )
     # Alias for spec compatibility
     position_distribution: dict[int, float] | None = Field(
@@ -195,5 +201,3 @@ class UndercutThreat(BaseModel):
 
 # Alias for consistent naming
 UndercutThreatPrediction = UndercutThreat
-
-

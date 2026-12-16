@@ -6,6 +6,7 @@ and CRUD operations on LiveSession, LiveDriverLap, LiveStint, and LiveHazardLog.
 
 from __future__ import annotations
 
+import contextlib
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +26,6 @@ from pitwall.storage.db import (
     session_scope,
 )
 from pitwall.storage.models import (
-    Base,
     LiveDriverLap,
     LiveHazardLog,
     LiveSession,
@@ -57,8 +57,7 @@ def test_normalize_database_url() -> None:
 
     # Sync sqlite scheme without explicit async driver
     assert (
-        normalize_database_url("sqlite:///data/custom.db")
-        == "sqlite+aiosqlite:///data/custom.db"
+        normalize_database_url("sqlite:///data/custom.db") == "sqlite+aiosqlite:///data/custom.db"
     )
     # Async sqlite scheme
     assert (
@@ -282,10 +281,8 @@ async def test_get_db_dependency() -> None:
             )
         )
         # Finalize generator
-        try:
+        with contextlib.suppress(StopAsyncIteration):
             await anext(gen)
-        except StopAsyncIteration:
-            pass
 
         # Verify committed in next session
         gen2 = get_db()
@@ -294,10 +291,8 @@ async def test_get_db_dependency() -> None:
             select(LiveSession).where(LiveSession.session_id == "dep_session")
         )
         assert res.scalar_one_or_none() is not None
-        try:
+        with contextlib.suppress(StopAsyncIteration):
             await anext(gen2)
-        except StopAsyncIteration:
-            pass
 
     finally:
         await close_engine()

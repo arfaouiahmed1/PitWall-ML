@@ -27,6 +27,8 @@ from pathlib import Path
 
 import polars as pl
 
+from pitwall.features.pace import datetime_expr
+
 try:
     from pitwall.monitoring.drift_era import (
         CIRCUIT_ENERGY_DIFFICULTY,
@@ -56,7 +58,7 @@ def _ensure_timestamp_col(df: pl.DataFrame, col: str = "date") -> pl.DataFrame:
     if df.is_empty():
         return df
     if col in df.columns:
-        return df.with_columns(pl.col(col).cast(pl.Datetime))
+        return df.with_columns(datetime_expr(df, col))
     return df
 
 

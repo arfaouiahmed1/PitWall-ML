@@ -1,0 +1,16 @@
+# Keeps local builds small and local secrets out of images.
+.git
+**/node_modules
+**/.next
+**/__pycache__
+**/*.pyc
+.venv
+.env*
+.claude
+.omo
+.opencode
+artifacts/*
+!artifacts/champion
+data/*
+!data/bronze
+mlruns

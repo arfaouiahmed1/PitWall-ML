@@ -64,4 +64,16 @@ data/cache/
 # Local agent state and installed skills
 .hermes/
 skills-lock.json
-.omo/run-continuation/
+/.omo/
+/.opencode/
+/opencode.json
+/evidence/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local handoff notes
+STATE.md
+CLAUDE.md

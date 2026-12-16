@@ -72,7 +72,9 @@ def _prepare_sqlite_directory(url: str) -> None:
         return
 
     parsed = urlparse(url)
-    target_path = Path(parsed.path.lstrip("/") if os.name == "nt" and ":" in parsed.path else db_path_str)
+    target_path = Path(
+        parsed.path.lstrip("/") if os.name == "nt" and ":" in parsed.path else db_path_str
+    )
     if not target_path.is_absolute():
         target_path = Path.cwd() / target_path
 
@@ -202,9 +204,7 @@ async def save_live_event_to_db(
     """Persist canonical RaceEvent into relational tables (event stream + domain tables)."""
     sid = str(session_id or event.session_key or event.source_id or "default")
     event_type_str = (
-        event.event_type.value
-        if isinstance(event.event_type, EventType)
-        else str(event.event_type)
+        event.event_type.value if isinstance(event.event_type, EventType) else str(event.event_type)
     )
 
     async with session_scope(engine=engine) as session:
@@ -332,9 +332,7 @@ async def get_weather_history_from_db(
                 "wind_dir_deg": r.wind_dir_deg,
                 "rainfall_mm": r.rainfall_mm,
                 "rainfall_prob": r.rainfall_prob,
-                "source_timestamp": r.source_timestamp.isoformat()
-                if r.source_timestamp
-                else None,
+                "source_timestamp": r.source_timestamp.isoformat() if r.source_timestamp else None,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
             for r in records

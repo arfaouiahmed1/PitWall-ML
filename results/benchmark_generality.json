@@ -1,0 +1,223 @@
+{
+  "benchmark": "Leave-One-GP-Out (LOGO) Cross-Validation",
+  "circuits_evaluated": 8,
+  "total_test_laps": 15665,
+  "elapsed_seconds": 254.4,
+  "circuit_results": [
+    {
+      "circuit": "Monza",
+      "type": "Low-Downforce High-Speed",
+      "test_laps": 1825,
+      "models": {
+        "LastLapBaseline": {
+          "mae_ms": 576.3,
+          "rmse_ms": 1423.9
+        },
+        "AbsoluteLightGBM": {
+          "mae_ms": 13097.0,
+          "rmse_ms": 13397.8
+        },
+        "SectorChainModel": {
+          "mae_ms": 479.3,
+          "rmse_ms": 1191.0
+        },
+        "HybridPaceModel": {
+          "mae_ms": 532.9,
+          "rmse_ms": 1391.6,
+          "coverage_80": 75.4
+        }
+      },
+      "winner": "LastLapBaseline",
+      "delta_reduction_vs_abs_pct": 95.9
+    },
+    {
+      "circuit": "Suzuka",
+      "type": "High-Speed Flowing S-Curves",
+      "test_laps": 1745,
+      "models": {
+        "LastLapBaseline": {
+          "mae_ms": 642.9,
+          "rmse_ms": 2802.8
+        },
+        "AbsoluteLightGBM": {
+          "mae_ms": 3054.5,
+          "rmse_ms": 3962.4
+        },
+        "SectorChainModel": {
+          "mae_ms": 618.8,
+          "rmse_ms": 2599.0
+        },
+        "HybridPaceModel": {
+          "mae_ms": 613.2,
+          "rmse_ms": 2715.7,
+          "coverage_80": 72.8
+        }
+      },
+      "winner": "HybridPaceModel",
+      "delta_reduction_vs_abs_pct": 79.9
+    },
+    {
+      "circuit": "Shanghai",
+      "type": "Technical Long-Straight",
+      "test_laps": 1671,
+      "models": {
+        "LastLapBaseline": {
+          "mae_ms": 492.9,
+          "rmse_ms": 1123.6
+        },
+        "AbsoluteLightGBM": {
+          "mae_ms": 6915.9,
+          "rmse_ms": 7797.7
+        },
+        "SectorChainModel": {
+          "mae_ms": 455.3,
+          "rmse_ms": 1013.4
+        },
+        "HybridPaceModel": {
+          "mae_ms": 476.0,
+          "rmse_ms": 1098.7,
+          "coverage_80": 71.8
+        }
+      },
+      "winner": "LastLapBaseline",
+      "delta_reduction_vs_abs_pct": 93.1
+    },
+    {
+      "circuit": "Melbourne",
+      "type": "Semi-Street High-Speed",
+      "test_laps": 1402,
+      "models": {
+        "LastLapBaseline": {
+          "mae_ms": 1895.0,
+          "rmse_ms": 5688.7
+        },
+        "AbsoluteLightGBM": {
+          "mae_ms": 6152.8,
+          "rmse_ms": 7513.0
+        },
+        "SectorChainModel": {
+          "mae_ms": 1733.7,
+          "rmse_ms": 5654.7
+        },
+        "HybridPaceModel": {
+          "mae_ms": 1833.3,
+          "rmse_ms": 5719.3,
+          "coverage_80": 70.8
+        }
+      },
+      "winner": "LastLapBaseline",
+      "delta_reduction_vs_abs_pct": 70.2
+    },
+    {
+      "circuit": "Miami",
+      "type": "Street High-Speed Straights",
+      "test_laps": 1777,
+      "models": {
+        "LastLapBaseline": {
+          "mae_ms": 1026.3,
+          "rmse_ms": 3766.2
+        },
+        "AbsoluteLightGBM": {
+          "mae_ms": 3094.8,
+          "rmse_ms": 4903.3
+        },
+        "SectorChainModel": {
+          "mae_ms": 971.2,
+          "rmse_ms": 3732.8
+        },
+        "HybridPaceModel": {
+          "mae_ms": 991.1,
+          "rmse_ms": 3763.6,
+          "coverage_80": 76.4
+        }
+      },
+      "winner": "LastLapBaseline",
+      "delta_reduction_vs_abs_pct": 68.0
+    },
+    {
+      "circuit": "Silverstone",
+      "type": "Extreme Lateral G-Force",
+      "test_laps": 1276,
+      "models": {
+        "LastLapBaseline": {
+          "mae_ms": 1241.8,
+          "rmse_ms": 2480.5
+        },
+        "AbsoluteLightGBM": {
+          "mae_ms": 3843.0,
+          "rmse_ms": 4742.5
+        },
+        "SectorChainModel": {
+          "mae_ms": 1420.1,
+          "rmse_ms": 2704.3
+        },
+        "HybridPaceModel": {
+          "mae_ms": 1244.7,
+          "rmse_ms": 2503.2,
+          "coverage_80": 58.8
+        }
+      },
+      "winner": "LastLapBaseline",
+      "delta_reduction_vs_abs_pct": 67.6
+    },
+    {
+      "circuit": "Spa",
+      "type": "Elevation Changes & High Speed",
+      "test_laps": 3656,
+      "models": {
+        "LastLapBaseline": {
+          "mae_ms": 727.8,
+          "rmse_ms": 1791.0
+        },
+        "AbsoluteLightGBM": {
+          "mae_ms": 8634.7,
+          "rmse_ms": 10550.7
+        },
+        "SectorChainModel": {
+          "mae_ms": 677.7,
+          "rmse_ms": 1683.0
+        },
+        "HybridPaceModel": {
+          "mae_ms": 689.7,
+          "rmse_ms": 1763.9,
+          "coverage_80": 70.4
+        }
+      },
+      "winner": "LastLapBaseline",
+      "delta_reduction_vs_abs_pct": 92.0
+    },
+    {
+      "circuit": "Monaco",
+      "type": "Tight Low-Speed Street",
+      "test_laps": 2313,
+      "models": {
+        "LastLapBaseline": {
+          "mae_ms": 979.7,
+          "rmse_ms": 2572.1
+        },
+        "AbsoluteLightGBM": {
+          "mae_ms": 2668.9,
+          "rmse_ms": 3708.5
+        },
+        "SectorChainModel": {
+          "mae_ms": 964.7,
+          "rmse_ms": 2548.7
+        },
+        "HybridPaceModel": {
+          "mae_ms": 948.0,
+          "rmse_ms": 2537.7,
+          "coverage_80": 51.1
+        }
+      },
+      "winner": "HybridPaceModel",
+      "delta_reduction_vs_abs_pct": 64.5
+    }
+  ],
+  "macro_averages": {
+    "LastLap_mae_ms": 947.8,
+    "Absolute_mae_ms": 5932.7,
+    "SectorChain_mae_ms": 915.1,
+    "Hybrid_mae_ms": 916.1,
+    "Hybrid_coverage_80_pct": 68.4
+  }
+}

@@ -271,4 +271,3 @@ def set_system_health(
         model_loaded.set(1.0 if model_is_loaded else 0.0)
         live_recorder_stale.set(1.0 if recorder_is_stale else 0.0)
         parquet_buffered_events.set(float(parquet_buffer))
-

@@ -74,6 +74,13 @@ def _normalize_event_dict(event: RaceEvent) -> dict[str, Any]:
     }
 
 
+def validate_session_id(session_id: str) -> str:
+    """A session id names one folder, so it must not be able to leave its parent."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", session_id):
+        raise ValueError("session_id may only hold letters, digits, '_' and '-'")
+    return session_id
+
+
 class ParquetPartitionWriter:
     """Micro-batched partitioned Parquet writer for bronze live ingestion.
 
@@ -97,7 +104,7 @@ class ParquetPartitionWriter:
         if max_buffer_seconds <= 0:
             raise ValueError("max_buffer_seconds must be positive")
 
-        self.session_id = str(session_id)
+        self.session_id = validate_session_id(str(session_id))
         self.base_dir = Path(base_dir)
         self.session_dir = self.base_dir / self.session_id
         self.max_buffer_size = max_buffer_size
@@ -246,7 +253,9 @@ class ParquetPartitionWriter:
 
             part_files = sorted(
                 self.session_dir.glob("part-*.parquet"),
-                key=lambda p: int(m.group(1)) if (m := re.search(r"part-(\d+)\.parquet", p.name)) else 0,
+                key=lambda p: (
+                    int(m.group(1)) if (m := re.search(r"part-(\d+)\.parquet", p.name)) else 0
+                ),
             )
 
             final_path = self.session_dir / "events.parquet"

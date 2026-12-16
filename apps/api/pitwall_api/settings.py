@@ -56,9 +56,7 @@ class ServingSettings:
         app_env = os.getenv("PITWALL_ENV", "development").strip().lower()
         raw_origins = os.getenv("PITWALL_ALLOWED_ORIGINS", DEFAULT_LOCAL_ORIGIN)
         origins = tuple(
-            origin.strip().rstrip("/")
-            for origin in raw_origins.split(",")
-            if origin.strip()
+            origin.strip().rstrip("/") for origin in raw_origins.split(",") if origin.strip()
         )
         if not origins:
             raise RuntimeError("PITWALL_ALLOWED_ORIGINS must contain at least one origin")
@@ -72,12 +70,13 @@ class ServingSettings:
             if not live_api_key:
                 raise RuntimeError("PITWALL_LIVE_API_KEY must be set in production (fail-closed)")
 
-        expose_metrics = os.getenv("PITWALL_EXPOSE_METRICS", "true").strip().lower() in {
+        expose_default = "false" if app_env == "production" else "true"
+        expose_metrics = os.getenv("PITWALL_EXPOSE_METRICS", expose_default).strip().lower() in {
             "1",
             "true",
             "yes",
         }
-        expose_docs = os.getenv("PITWALL_EXPOSE_DOCS", "true").strip().lower() in {
+        expose_docs = os.getenv("PITWALL_EXPOSE_DOCS", expose_default).strip().lower() in {
             "1",
             "true",
             "yes",

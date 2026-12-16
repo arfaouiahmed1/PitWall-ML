@@ -56,7 +56,9 @@ async def test_relational_data_persists_across_engine_restart(tmp_path: Path) ->
     engine2 = create_async_db_engine(db_url)
     async with engine2.connect() as conn:
         res = await conn.execute(
-            text("SELECT air_temp_c, track_temp_c, rainfall_mm FROM live_weather_records WHERE session_id = 'persisted-session-1'")
+            text(
+                "SELECT air_temp_c, track_temp_c, rainfall_mm FROM live_weather_records WHERE session_id = 'persisted-session-1'"
+            )
         )
         row = res.fetchone()
         assert row is not None
@@ -66,7 +68,9 @@ async def test_relational_data_persists_across_engine_restart(tmp_path: Path) ->
 
         # Assert generic event log row also persisted
         event_res = await conn.execute(
-            text("SELECT event_type, source FROM live_event_records WHERE session_id = 'persisted-session-1'")
+            text(
+                "SELECT event_type, source FROM live_event_records WHERE session_id = 'persisted-session-1'"
+            )
         )
         event_row = event_res.fetchone()
         assert event_row is not None
@@ -206,4 +210,3 @@ def test_alembic_migrations_lifecycle(tmp_path: Path) -> None:
             os.environ["DATABASE_URL"] = old_url
         else:
             os.environ.pop("DATABASE_URL", None)
-

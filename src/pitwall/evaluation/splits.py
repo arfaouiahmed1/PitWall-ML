@@ -2,8 +2,47 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+
 import numpy as np
 import polars as pl
+
+DEFAULT_SCHEDULE_PATH = Path(__file__).resolve().parents[3] / "configs" / "season_schedule.json"
+_ROUND_ID = re.compile(r"^(\d{4})_R(\d+)$")
+
+
+def race_order_key(
+    session_ids: list[str], schedule_path: Path | str = DEFAULT_SCHEDULE_PATH
+) -> dict[str, tuple[int, int]]:
+    """Map each session_id ("<season>_<event name>_R") to (season, round).
+
+    Lap data carries no usable timestamps, so the race calendar is the order source.
+    Ids shaped "<season>_R<round>" are taken at face value. Anything else that is
+    missing from the schedule raises: a silent fallback would reintroduce string order.
+    """
+    rounds: dict[tuple[int, str], int] = {}
+    for season in json.loads(Path(schedule_path).read_text(encoding="utf-8")):
+        for rnd in season["rounds"]:
+            rounds[(int(season["season"]), rnd["event_name"])] = int(rnd["round"])
+
+    keys: dict[str, tuple[int, int]] = {}
+    unknown: list[str] = []
+    for sid in session_ids:
+        explicit = _ROUND_ID.match(sid)
+        if explicit:
+            keys[sid] = (int(explicit[1]), int(explicit[2]))
+            continue
+        season, _, rest = sid.partition("_")
+        event = rest.removesuffix("_R")
+        if season.isdigit() and (int(season), event) in rounds:
+            keys[sid] = (int(season), rounds[(int(season), event)])
+        else:
+            unknown.append(sid)
+    if unknown:
+        raise ValueError(f"Sessions missing from race schedule: {sorted(unknown)}")
+    return keys
 
 
 def chronological_race_split(
@@ -11,13 +50,12 @@ def chronological_race_split(
     session_col: str = "session_id",
     n_test_races: int = 2,
     n_val_races: int = 1,
+    schedule_path: Path | str = DEFAULT_SCHEDULE_PATH,
 ) -> dict[str, list[str]]:
-    """Split by whole races in chronological order.
-
-    Assumes session_id encodes year/event order or df has a date column.
-    For V1: sorts unique sessions lexicographically (works if season prefix is year).
-    """
-    sessions = df.select(session_col).unique().sort(session_col)[session_col].to_list()
+    """Split by whole races in calendar order (season, then round)."""
+    unique = df.select(session_col).unique()[session_col].to_list()
+    order = race_order_key(unique, schedule_path)
+    sessions = sorted(unique, key=order.__getitem__)
     if len(sessions) < n_test_races + n_val_races + 1:
         raise ValueError(
             f"Not enough sessions ({len(sessions)}) for split test={n_test_races} val={n_val_races}"

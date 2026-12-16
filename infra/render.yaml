@@ -11,6 +11,12 @@ services:
         value: src:apps/api
       - key: MLFLOW_TRACKING_URI
         sync: false
+      - key: PITWALL_ENV
+        value: production
+      - key: PITWALL_LIVE_API_KEY
+        generateValue: true
+      - key: PITWALL_ALLOWED_ORIGINS
+        sync: false
 
   - type: web
     name: pitwall-web

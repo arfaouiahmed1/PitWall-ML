@@ -65,9 +65,7 @@ def test_safety_car_wet_and_incidents_raise_hazard() -> None:
     client = _client()
     dry = client.get("/predictions/safety-car?circuit_id=monaco").json()
     wet = client.get("/predictions/safety-car?circuit_id=monaco&is_wet=true").json()
-    chain = client.get(
-        "/predictions/safety-car?circuit_id=monaco&recent_incident_count=2"
-    ).json()
+    chain = client.get("/predictions/safety-car?circuit_id=monaco&recent_incident_count=2").json()
 
     assert wet["p_sc_next_1"] > dry["p_sc_next_1"]
     assert "WET_TRACK_CONDITIONS" in wet["risk_factors"]

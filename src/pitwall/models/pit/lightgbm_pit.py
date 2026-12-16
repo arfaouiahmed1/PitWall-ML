@@ -14,6 +14,8 @@ from typing import Any
 import numpy as np
 import polars as pl
 
+from pitwall.models.imputation import training_medians
+
 try:
     import lightgbm as lgb
 except ImportError:
@@ -41,6 +43,7 @@ class PitHazardLightGBM:
         self.categorical_features = categorical_features or []
         self.model: Any = None
         self.feature_cols: list[str] = []
+        self.medians: dict[str, float] = {}
         self.version = "v2-pit"
         self.horizon: int = 3
 
@@ -52,7 +55,7 @@ class PitHazardLightGBM:
                 sub = sub.with_columns(pl.col(c).fill_null("UNKNOWN").cast(pl.Utf8))
             else:
                 try:
-                    med = sub[c].median()
+                    med = self.medians.get(c, sub[c].median())
                     sub = sub.with_columns(pl.col(c).fill_null(med))
                 except Exception:
                     sub = sub.with_columns(pl.col(c).fill_null(0))
@@ -72,6 +75,7 @@ class PitHazardLightGBM:
         target_col: str = "pit_in_next_3",
     ) -> PitHazardLightGBM:
         self.feature_cols = feature_cols
+        self.medians = training_medians(train_df, feature_cols)
         if target_col not in train_df.columns:
             raise ValueError(f"target {target_col} not in train")
         self.horizon = int(target_col.split("_")[-1]) if "next_" in target_col else 3
@@ -136,7 +140,12 @@ class PitHazardLightGBM:
         path.mkdir(parents=True, exist_ok=True)
         with open(path / "model.pkl", "wb") as f:
             pickle.dump(
-                {"model": self.model, "feature_cols": self.feature_cols, "params": self.params},
+                {
+                    "model": self.model,
+                    "feature_cols": self.feature_cols,
+                    "params": self.params,
+                    "medians": self.medians,
+                },
                 f,
             )
         with open(path / "manifest.json", "w") as f:
@@ -160,4 +169,5 @@ class PitHazardLightGBM:
         obj = cls(params=data["params"])
         obj.model = data["model"]
         obj.feature_cols = data["feature_cols"]
+        obj.medians = data.get("medians", {})
         return obj

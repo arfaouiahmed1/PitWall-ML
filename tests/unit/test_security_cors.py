@@ -243,20 +243,17 @@ def test_compose_config_requires_secrets_and_accepts_dev_env() -> None:
     if not shutil.which("docker"):
         pytest.skip("Docker CLI not available")
 
-    # Bare config without secrets must fail closed
-    empty_env = os.environ.copy()
-    empty_env.pop("POSTGRES_PASSWORD", None)
-    empty_env.pop("GRAFANA_ADMIN_PASSWORD", None)
-
-    proc_bare = subprocess.run(
-        ["docker", "compose", "config"],
-        capture_output=True,
-        text=True,
-        env=empty_env,
-        timeout=30,
-    )
-    assert proc_bare.returncode != 0
-    assert "POSTGRES_PASSWORD is required" in proc_bare.stderr
+    # Each missing secret must fail closed. One is removed at a time because Compose
+    # reports whichever missing variable it meets first, in no fixed order.
+    secrets = ("POSTGRES_PASSWORD", "GRAFANA_ADMIN_PASSWORD", "PITWALL_LIVE_API_KEY")
+    for missing in secrets:
+        env = os.environ.copy() | dict.fromkeys(secrets, "test-only")
+        del env[missing]
+        proc = subprocess.run(
+            ["docker", "compose", "config"], capture_output=True, text=True, env=env, timeout=30
+        )
+        assert proc.returncode != 0
+        assert f"{missing} is required" in proc.stderr
 
     # Config with dev env file succeeds
     proc_dev = subprocess.run(
@@ -266,4 +263,3 @@ def test_compose_config_requires_secrets_and_accepts_dev_env() -> None:
         timeout=30,
     )
     assert proc_dev.returncode == 0
-

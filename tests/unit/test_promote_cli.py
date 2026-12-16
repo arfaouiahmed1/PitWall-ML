@@ -33,6 +33,8 @@ def _make_bundle(root: Path, metrics: dict) -> Path:
     (bundle / "model" / "model.txt").write_text("dummy-model")
     (bundle / "model_quantile").mkdir()
     (bundle / "model_quantile" / "calibrator.json").write_text("{}")
+    (bundle / "model_hybrid").mkdir()
+    (bundle / "model_hybrid" / "hybrid_manifest.json").write_text("{}")
     (bundle / "metrics.json").write_text(json.dumps(metrics))
     (bundle / "splits.json").write_text("{}")
     (bundle / "config.json").write_text("{}")
@@ -108,6 +110,18 @@ def test_gate_pass_promotes_and_writes_state_and_decision(tmp_path: Path) -> Non
     assert decision["promoted"] is True
     assert decision["reasons"] == []
     assert decision["candidate"] == str(candidate)
+
+
+def test_promotion_carries_hybrid_and_drops_stale_models(tmp_path: Path) -> None:
+    candidate = _make_bundle(tmp_path, PASS_CANDIDATE_METRICS)
+    champion = _make_champion(tmp_path)
+    (champion / "model_pit").mkdir()
+    _make_silver(tmp_path, n=1)
+
+    assert _run(tmp_path, candidate, champion) == 0
+
+    assert (champion / "model_hybrid" / "hybrid_manifest.json").is_file()
+    assert not (champion / "model_pit").exists()
 
 
 def test_gate_fail_blocks_but_logs_decision(tmp_path: Path) -> None:

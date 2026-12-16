@@ -238,6 +238,10 @@ class ParquetReplaySource:
             return None
 
     @staticmethod
+    def _seconds(value: Any) -> float | None:
+        return value.total_seconds() if isinstance(value, timedelta) else None
+
+    @staticmethod
     def _float(value: Any) -> float | None:
         try:
             return float(value)
@@ -312,6 +316,10 @@ class ParquetReplaySource:
                 self._int(row.get("driver_number")) or 0,
             )
 
+        race_laps: dict[Path, int] = {}
+        for file, row in rows:
+            race_laps[file] = max(race_laps.get(file, 0), self._int(row.get("lap_number")) or 0)
+
         events: list[RaceEvent] = []
         for ordinal, (file, row) in enumerate(sorted(rows, key=event_key)):
             driver_number = self._int(row.get("driver_number"))
@@ -327,6 +335,15 @@ class ParquetReplaySource:
                 "stint": self._int(row.get("stint_no")),
                 "team": row.get("team_id"),
                 "track_status": row.get("track_status"),
+                "duration_sector_1": self._seconds(row.get("Sector1Time")),
+                "duration_sector_2": self._seconds(row.get("Sector2Time")),
+                "duration_sector_3": self._seconds(row.get("Sector3Time")),
+                "i1_speed": row.get("SpeedI1"),
+                "i2_speed": row.get("SpeedI2"),
+                "fl_speed": row.get("SpeedFL"),
+                "st_speed": row.get("SpeedST"),
+                # The race distance is published before the start.
+                "total_laps": race_laps[file],
             }
             events.append(
                 RaceEvent(
