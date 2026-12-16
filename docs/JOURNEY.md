@@ -2,7 +2,7 @@
 
 The README covers what this system does and how to run it. This document covers the other half: how it got built, what broke along the way, and why the final numbers look the way they do. The process framework lives in [docs/METHODOLOGY.md](METHODOLOGY.md), which maps each CRISP-DM phase to concrete artifacts in this repo.
 
-Everything here is grounded. The execution ledger (`.omo/start-work/ledger.jsonl`) records each phase and its verification commands, the git history timestamps the decisions, and the metric artifacts under `artifacts/` hold every number quoted below. If a claim has no source, it does not appear in this document.
+Everything here is grounded. A local execution ledger (not part of this repository) recorded each phase and its verification commands, the git history timestamps the decisions, and the metric artifacts under `artifacts/` hold every number quoted below. If a claim has no source, it does not appear in this document.
 
 > Historical log. The figures below predate the calendar-ordered split and the unfiltered test set; they are kept as the record of what was measured then. Current results are in [RESULTS.md](RESULTS.md).
 
@@ -209,7 +209,6 @@ The calibrator computes conformity scores `E_i = max(q10_i - y_i, y_i - q90_i)` 
 | NaT bug and boundary fix (36 poisoned targets) | commit `57067f3`, `src/pitwall/ingestion/fastf1.py` |
 | Green-flag target hygiene (status regex, 1.07x trim) | `src/pitwall/features/pace.py` |
 | CQR method (fit on validation only) | `src/pitwall/evaluation/calibration.py` |
-| Phase-by-phase execution record | `.omo/start-work/ledger.jsonl` |
 
 ## What the final numbers do and don't say
 

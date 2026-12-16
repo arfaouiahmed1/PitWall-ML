@@ -1,2 +1,0 @@
-TypeError: (0 , _config.default) is not a function
-    at <unknown> ([eval]:7:35)
