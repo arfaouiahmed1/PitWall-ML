@@ -1,5 +1,5 @@
 {
-  "git_sha": "c13d1530b5cdaef434ab49e924136e067934360a",
+  "git_sha": "82e76179e91d3a5b4293b230b20373b0314ce27a",
   "config": "configs/evaluation.yaml",
   "seed": 42,
   "split": {
@@ -18,33 +18,33 @@
   "n_test_laps": 2710,
   "metrics": {
     "persistence_mae_s": 0.442471217712177,
-    "point_lgbm_mae_s": 0.7422847256831379,
-    "hybrid_mae_s": 0.38138650285871056,
-    "hybrid_rmse_s": 0.8785189993234508,
-    "hybrid_coverage_80_raw": 0.7660516605166051,
+    "point_lgbm_mae_s": 0.7786276686412404,
+    "hybrid_mae_s": 0.41913931060120396,
+    "hybrid_rmse_s": 0.9505220617920922,
+    "hybrid_coverage_80_raw": 0.7601476014760148,
     "hybrid_minus_persistence_mae_95ci_s": [
-      -0.07039196076267318,
-      -0.05133957180100519
+      -0.03121932156361061,
+      -0.015394786563724554
     ],
     "hybrid_filtered_n": 2628,
-    "hybrid_filtered_mae_s": 0.2625922994985537,
+    "hybrid_filtered_mae_s": 0.28777921174905136,
     "persistence_filtered_mae_s": 0.298316210045662
   },
   "per_test_race": {
     "2025_Las Vegas Grand Prix_R": {
       "n": 726,
       "persistence_mae_s": 0.38221487603305787,
-      "hybrid_mae_s": 0.3349602072519635
+      "hybrid_mae_s": 0.3845225811070868
     },
     "2025_Qatar Grand Prix_R": {
       "n": 902,
       "persistence_mae_s": 0.45525277161862526,
-      "hybrid_mae_s": 0.3913185458258647
+      "hybrid_mae_s": 0.41369211905703157
     },
     "2025_Abu Dhabi Grand Prix_R": {
       "n": 1082,
       "persistence_mae_s": 0.4722467652495377,
-      "hybrid_mae_s": 0.4042578409863679
+      "hybrid_mae_s": 0.4469074366507165
     }
   }
 }

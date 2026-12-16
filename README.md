@@ -20,25 +20,25 @@ Every number below is rendered from `results/*.json` by `scripts/render_results.
 
 ### Final test: the last races of the calendar
 
-Test races (never used for training, tuning or calibration): Las Vegas 2025, Qatar 2025, Abu Dhabi 2025. 2,710 laps, every lap whose next lap is a clean racing lap. Training used 43 earlier races. Seed 42. Commit `c13d153`.
+Test races (never used for training, tuning or calibration): Las Vegas 2025, Qatar 2025, Abu Dhabi 2025. 2,710 laps, every lap whose next lap is a clean racing lap. Training used 43 earlier races. Seed 42. Commit `82e7617`.
 
 | Model | MAE (s) |
 |---|---|
 | Persistence (next lap = this lap) | 0.442 |
-| Point LightGBM, absolute lap time | 0.742 |
-| Hybrid (physics + quantile residual) | 0.381 |
+| Point LightGBM, absolute lap time | 0.779 |
+| Hybrid (physics + quantile residual) | 0.419 |
 
-The hybrid beats persistence by 13.8% (95% bootstrap interval of the MAE difference: -0.070 to -0.051 s, resampling laps). Its raw 80% interval covers 76.6% of laps. The conformal-calibrated quantile model covers 87.7% (target 80%).
+The hybrid beats persistence by 5.3% (95% bootstrap interval of the MAE difference: -0.031 to -0.015 s, resampling laps). Its raw 80% interval covers 76.0% of laps. The conformal-calibrated quantile model covers 85.0% (target 80%).
 
 | Test race | Laps | Persistence MAE (s) | Hybrid MAE (s) |
 |---|---|---|---|
-| Las Vegas 2025 | 726 | 0.382 | 0.335 |
-| Qatar 2025 | 902 | 0.455 | 0.391 |
-| Abu Dhabi 2025 | 1,082 | 0.472 | 0.404 |
+| Las Vegas 2025 | 726 | 0.382 | 0.385 |
+| Qatar 2025 | 902 | 0.455 | 0.414 |
+| Abu Dhabi 2025 | 1,082 | 0.472 | 0.447 |
 
 Other heads on the same races: pit-stop AUC 0.849, tyre-life MAE 1.57 laps.
 
-**Why not the old 0.30 s figure?** It scored only laps where the next lap differed from this one by under 2.5 s, a filter that uses the answer. On that subset the hybrid scores 0.263 s against 0.298 s for persistence (2,628 of 2,710 laps). It is reported here for comparison, not as the result.
+**Why not the old 0.30 s figure?** It scored only laps where the next lap differed from this one by under 2.5 s, a filter that uses the answer. On that subset the hybrid scores 0.288 s against 0.298 s for persistence (2,628 of 2,710 laps). It is reported here for comparison, not as the result.
 
 ### Unseen circuit: leave-one-Grand-Prix-out
 
@@ -46,15 +46,15 @@ Each circuit is held out (both seasons) and models train on the others. This tes
 
 | Circuit | Laps | Persistence (ms) | Hybrid (ms) | Hybrid 80% coverage |
 |---|---|---|---|---|
-| Monza | 1,803 | 539.1 | 477.0 | 75.2% |
-| Suzuka | 1,729 | 615.8 | 602.1 | 73.2% |
-| Shanghai | 1,625 | 492.9 | 466.2 | 73.6% |
-| Melbourne | 1,301 | 688.9 | 577.3 | 72.4% |
-| Miami | 1,705 | 440.0 | 407.8 | 78.9% |
-| Silverstone | 1,193 | 928.7 | 900.9 | 61.0% |
-| Spa | 3,616 | 645.4 | 604.5 | 69.7% |
-| Monaco | 2,220 | 667.3 | 620.3 | 55.3% |
-| **Macro average** | | 627.3 | 582.0 | 69.9% |
+| Monza | 1,803 | 539.1 | 496.1 | 75.8% |
+| Suzuka | 1,729 | 615.8 | 586.0 | 73.0% |
+| Shanghai | 1,625 | 492.9 | 473.5 | 72.0% |
+| Melbourne | 1,301 | 688.9 | 605.8 | 75.9% |
+| Miami | 1,705 | 440.0 | 400.7 | 79.4% |
+| Silverstone | 1,193 | 928.7 | 903.0 | 61.8% |
+| Spa | 3,616 | 645.4 | 606.8 | 70.8% |
+| Monaco | 2,220 | 667.3 | 635.0 | 52.7% |
+| **Macro average** | | 627.3 | 588.4 | 70.2% |
 
 <!-- results:end -->
 
