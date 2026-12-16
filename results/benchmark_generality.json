@@ -2,7 +2,7 @@
   "benchmark": "Leave-One-GP-Out (LOGO) Cross-Validation",
   "circuits_evaluated": 8,
   "total_test_laps": 15192,
-  "elapsed_seconds": 99.0,
+  "elapsed_seconds": 61.8,
   "circuit_results": [
     {
       "circuit": "Monza",
