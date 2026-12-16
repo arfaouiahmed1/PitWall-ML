@@ -40,6 +40,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-only
           GRAFANA_ADMIN_PASSWORD: ci-only
+          PITWALL_LIVE_API_KEY: ci-only
         run: docker compose config >/dev/null && echo "compose ok"
       - name: Training smoke test (synthetic fallback, no network)
         run: python -m pipelines.train --config configs/development.yaml --max-rows 2000 --output-dir artifacts/smoke
@@ -117,4 +118,5 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-only
           GRAFANA_ADMIN_PASSWORD: ci-only
+          PITWALL_LIVE_API_KEY: ci-only
         run: docker compose config --images

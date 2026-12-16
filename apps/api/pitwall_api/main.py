@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
 from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -39,7 +40,7 @@ from pitwall.schemas.predictions import (
 )
 from pitwall.state.race_state import DriverState, RaceState
 from pitwall.storage.db import init_db
-from pitwall.storage.parquet_writer import ParquetPartitionWriter
+from pitwall.storage.parquet_writer import ParquetPartitionWriter, validate_session_id
 from pitwall_api.broadcaster import RaceBroadcaster
 from pitwall_api.live_data import OpenF1Snapshot, OpenF1SnapshotProvider
 from pitwall_api.settings import ServingSettings
@@ -214,6 +215,18 @@ replay_broadcasters: dict[str, ReplayStream] = {}
 live_broadcaster: RaceBroadcaster | None = None
 
 
+SIMULATE_TIMEOUT_S = 60.0
+# One at a time: a simulation keeps a CPU busy for seconds.
+simulate_slot = asyncio.Semaphore(1)
+
+
+class SimulateRequest(BaseModel):
+    """Bounds for one Monte Carlo run."""
+
+    laps_remaining: int = Field(default=15, ge=1, le=100)
+    n_simulations: int = Field(default=200, ge=10, le=500)
+
+
 class LiveStartRequest(BaseModel):
     """Parameters for starting an OpenF1 live capture session."""
 
@@ -378,6 +391,7 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs" if settings.expose_docs else None,
     redoc_url="/redoc" if settings.expose_docs else None,
+    openapi_url="/openapi.json" if settings.expose_docs else None,
 )
 
 app.add_middleware(
@@ -411,7 +425,8 @@ async def prometheus_http_middleware(request, call_next):  # type: ignore[no-unt
         from pitwall.monitoring.metrics import observe_http
 
         # endpoint without query
-        endpoint = request.url.path
+        # The route template, not the raw path: clients must not be able to mint labels.
+        endpoint = getattr(request.scope.get("route"), "path", "unmatched")
         observe_http(request.method, endpoint, response.status_code, duration)
         # also record generic request duration histogram via observe_http
     except Exception:
@@ -560,6 +575,10 @@ async def start_live_capture(
         session_key = session_key.strip()
         if not session_key:
             raise HTTPException(status_code=422, detail="session_key cannot be empty")
+    try:
+        validate_session_id(str(session_key))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     async with live_lifecycle_lock:
         if live_recorder is not None:
@@ -1607,14 +1626,13 @@ async def monitoring_overview() -> dict[str, Any]:
 
 
 @app.post("/simulate")
-async def simulate(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+async def simulate(payload: SimulateRequest | None = None) -> dict[str, Any]:
     """Monte Carlo race outcome from current state."""
     if not race_state.drivers:
         raise HTTPException(status_code=503, detail="race_state_empty")
-    body = payload or {}
-    laps_remaining = int(body.get("laps_remaining", 15))
-    n_sims = int(body.get("n_simulations", 200))
-    n_sims = max(10, min(n_sims, 2000))  # clamp for latency
+    body = payload or SimulateRequest()
+    if simulate_slot.locked():
+        raise HTTPException(status_code=429, detail="a simulation is already running")
     from pitwall.simulation.engine import DriverStateSim
 
     drivers = []
@@ -1634,15 +1652,21 @@ async def simulate(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     drivers.sort(key=lambda x: x.position if x.position else 999)
     from pitwall.simulation.engine import simulate_race
 
-    result = simulate_race(
-        drivers,
-        n_simulations=n_sims,
-        laps_remaining=laps_remaining,
-        pace_model=ml_model,
-        quantile_model=quantile_model,
-        tyre_model=tyre_model,
-        pit_model=pit_model,
-    )
+    async with simulate_slot:
+        try:
+            result = await asyncio.to_thread(
+                simulate_race,
+                drivers,
+                n_simulations=body.n_simulations,
+                laps_remaining=body.laps_remaining,
+                pace_model=ml_model,
+                quantile_model=quantile_model,
+                tyre_model=tyre_model,
+                pit_model=pit_model,
+                deadline=time.monotonic() + SIMULATE_TIMEOUT_S,
+            )
+        except TimeoutError as exc:
+            raise HTTPException(status_code=504, detail="simulation took too long") from exc
     return result
 
 

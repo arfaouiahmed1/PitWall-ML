@@ -10,6 +10,7 @@ uniform/no-pit if models not provided.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -112,6 +113,7 @@ def simulate_race(
     pit_model=None,
     seed: int = 42,
     pit_loss_s: float = PIT_LOSS_S,
+    deadline: float | None = None,
 ) -> dict:
     """Run Monte Carlo simulations.
 
@@ -155,6 +157,8 @@ def simulate_race(
         ]
         # Batch per-lap predictions for speed (reduces 4x calls for 4 drivers)
         for lap_idx in range(laps_remaining):
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("simulation deadline passed")
             progress = (lap_idx + 1) / laps_remaining
             # Build batch frame once per lap
             batch_df = _build_batch_features(sim_drivers, race_progress=progress)

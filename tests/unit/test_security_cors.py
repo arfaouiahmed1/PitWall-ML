@@ -245,7 +245,7 @@ def test_compose_config_requires_secrets_and_accepts_dev_env() -> None:
 
     # Each missing secret must fail closed. One is removed at a time because Compose
     # reports whichever missing variable it meets first, in no fixed order.
-    secrets = ("POSTGRES_PASSWORD", "GRAFANA_ADMIN_PASSWORD")
+    secrets = ("POSTGRES_PASSWORD", "GRAFANA_ADMIN_PASSWORD", "PITWALL_LIVE_API_KEY")
     for missing in secrets:
         env = os.environ.copy() | dict.fromkeys(secrets, "test-only")
         del env[missing]
