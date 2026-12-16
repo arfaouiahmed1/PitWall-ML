@@ -195,5 +195,3 @@ class UndercutThreat(BaseModel):
 
 # Alias for consistent naming
 UndercutThreatPrediction = UndercutThreat
-
-

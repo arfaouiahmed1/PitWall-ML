@@ -246,7 +246,9 @@ class ParquetPartitionWriter:
 
             part_files = sorted(
                 self.session_dir.glob("part-*.parquet"),
-                key=lambda p: int(m.group(1)) if (m := re.search(r"part-(\d+)\.parquet", p.name)) else 0,
+                key=lambda p: (
+                    int(m.group(1)) if (m := re.search(r"part-(\d+)\.parquet", p.name)) else 0
+                ),
             )
 
             final_path = self.session_dir / "events.parquet"

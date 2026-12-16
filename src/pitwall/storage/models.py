@@ -254,9 +254,7 @@ class LiveWeatherRecord(Base):
 
     session: Mapped[LiveSession] = relationship(back_populates="weather_records")
 
-    __table_args__ = (
-        Index("ix_live_weather_session_time", "session_id", "source_timestamp"),
-    )
+    __table_args__ = (Index("ix_live_weather_session_time", "session_id", "source_timestamp"),)
 
     def __repr__(self) -> str:
         return (

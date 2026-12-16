@@ -56,9 +56,7 @@ class ServingSettings:
         app_env = os.getenv("PITWALL_ENV", "development").strip().lower()
         raw_origins = os.getenv("PITWALL_ALLOWED_ORIGINS", DEFAULT_LOCAL_ORIGIN)
         origins = tuple(
-            origin.strip().rstrip("/")
-            for origin in raw_origins.split(",")
-            if origin.strip()
+            origin.strip().rstrip("/") for origin in raw_origins.split(",") if origin.strip()
         )
         if not origins:
             raise RuntimeError("PITWALL_ALLOWED_ORIGINS must contain at least one origin")

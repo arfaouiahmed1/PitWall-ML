@@ -11,7 +11,9 @@ from typing import Any
 class RaceBroadcaster:
     """Fan out identical frames; disconnect subscribers that exceed bounded capacity."""
 
-    def __init__(self, snapshot_supplier: Callable[[], dict[str, Any]], queue_size: int = 128) -> None:
+    def __init__(
+        self, snapshot_supplier: Callable[[], dict[str, Any]], queue_size: int = 128
+    ) -> None:
         if queue_size < 1:
             raise ValueError("queue_size must be positive")
         self._snapshot_supplier = snapshot_supplier

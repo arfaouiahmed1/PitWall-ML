@@ -2,10 +2,10 @@ import asyncio
 import os
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 
-from alembic import context
 from pitwall.storage.db import create_async_db_engine, normalize_database_url
 from pitwall.storage.models import Base
 
@@ -69,4 +69,3 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()
-

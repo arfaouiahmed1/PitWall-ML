@@ -145,9 +145,10 @@ def test_one_event_max_replay_finishes_after_socket_subscribes(
     monkeypatch.setattr(main, "discover_replay_sessions", lambda _: {replay.id: replay})
     monkeypatch.setattr(main, "replay_broadcasters", {})
 
-    with TestClient(app) as running_client, running_client.websocket_connect(
-        f"/ws/race?replay_id={replay.id}&speed=MAX"
-    ) as socket:
+    with (
+        TestClient(app) as running_client,
+        running_client.websocket_connect(f"/ws/race?replay_id={replay.id}&speed=MAX") as socket,
+    ):
         assert socket.receive_json()["type"] == "connected"
         assert socket.receive_json()["type"] == "race_snapshot"
         assert socket.receive_json()["type"] == "race_update"
@@ -180,9 +181,10 @@ def test_empty_max_replay_closes_socket_without_runtime_error(
     monkeypatch.setattr(main, "discover_replay_sessions", lambda _: {replay.id: replay})
     monkeypatch.setattr(main, "replay_broadcasters", {})
 
-    with TestClient(app) as running_client, running_client.websocket_connect(
-        f"/ws/race?replay_id={replay.id}&speed=MAX"
-    ) as socket:
+    with (
+        TestClient(app) as running_client,
+        running_client.websocket_connect(f"/ws/race?replay_id={replay.id}&speed=MAX") as socket,
+    ):
         assert socket.receive_json()["type"] == "connected"
         assert socket.receive_json()["type"] == "race_snapshot"
         with pytest.raises(WebSocketDisconnect) as closed:

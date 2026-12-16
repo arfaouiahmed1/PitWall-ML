@@ -266,4 +266,3 @@ def test_compose_config_requires_secrets_and_accepts_dev_env() -> None:
         timeout=30,
     )
     assert proc_dev.returncode == 0
-
