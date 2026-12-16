@@ -10,6 +10,8 @@ from typing import Any
 import numpy as np
 import polars as pl
 
+from pitwall.models.imputation import training_medians
+
 try:
     import lightgbm as lgb
 except ImportError:
@@ -37,6 +39,7 @@ class TyreLightGBM:
         self.categorical_features = categorical_features or []
         self.model: Any = None
         self.feature_cols: list[str] = []
+        self.medians: dict[str, float] = {}
         self.version = "v2-tyre"
 
     def _prepare_X(self, df: pl.DataFrame):
@@ -47,7 +50,7 @@ class TyreLightGBM:
                 sub = sub.with_columns(pl.col(c).fill_null("UNKNOWN").cast(pl.Utf8))
             else:
                 try:
-                    med = sub[c].median()
+                    med = self.medians.get(c, sub[c].median())
                     sub = sub.with_columns(pl.col(c).fill_null(med))
                 except Exception:
                     sub = sub.with_columns(pl.col(c).fill_null(0))
@@ -67,6 +70,7 @@ class TyreLightGBM:
         target_col: str = "tyre_deg_s",
     ) -> TyreLightGBM:
         self.feature_cols = feature_cols
+        self.medians = training_medians(train_df, feature_cols)
         X_train = self._prepare_X(train_df)
         y_train = train_df[target_col].to_numpy()
         X_valid = None
@@ -124,7 +128,12 @@ class TyreLightGBM:
         path.mkdir(parents=True, exist_ok=True)
         with open(path / "model.pkl", "wb") as f:
             pickle.dump(
-                {"model": self.model, "feature_cols": self.feature_cols, "params": self.params},
+                {
+                    "model": self.model,
+                    "feature_cols": self.feature_cols,
+                    "params": self.params,
+                    "medians": self.medians,
+                },
                 f,
             )
         with open(path / "manifest.json", "w") as f:
@@ -143,4 +152,5 @@ class TyreLightGBM:
         obj = cls(params=data["params"])
         obj.model = data["model"]
         obj.feature_cols = data["feature_cols"]
+        obj.medians = data.get("medians", {})
         return obj

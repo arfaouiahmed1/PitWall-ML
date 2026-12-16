@@ -41,7 +41,8 @@ def render() -> str:
         "### Final test: the last races of the calendar",
         "",
         f"Test races (never used for training, tuning or calibration): {races}. "
-        f"{report['n_test_laps']:,} laps, every lap whose next lap is a clean racing lap. "
+        f"{report['n_test_laps']:,} laps, every racing lap with a next lap, "
+        "chosen using only what is known when the prediction is made. "
         f"Training used {report['split']['n_train_races']} earlier races. Seed {report['seed']}. "
         f"Commit `{report['git_sha'][:7]}`.",
         "",
@@ -56,6 +57,12 @@ def render() -> str:
         f"Its raw 80% interval covers {m['hybrid_coverage_80_raw']:.1%} of laps. "
         f"The conformal-calibrated quantile model covers {train['coverage_80_calibrated']:.1%} (target 80%).",
         "",
+        f"On the typical lap the two tie: median error {m['hybrid_median_abs_s']:.3f} s for the hybrid, "
+        f"{m['persistence_median_abs_s']:.3f} s for persistence. The gain comes from the unusual laps.",
+        "",
+        f"Keeping only laps whose next lap also turned out clean (hindsight, {m['clean_next_lap_n']:,} laps): "
+        f"hybrid {m['clean_next_lap_hybrid_mae_s']:.3f} s, persistence {m['clean_next_lap_persistence_mae_s']:.3f} s.",
+        "",
         "| Test race | Laps | Persistence MAE (s) | Hybrid MAE (s) |",
         "|---|---|---|---|",
     ]
@@ -66,7 +73,7 @@ def render() -> str:
     out += [
         "",
         f"Other heads on the same races: pit-stop AUC {train['pit_auc']:.3f}, "
-        f"tyre-life MAE {train['tyre_mae']:.2f} laps.",
+        f"tyre-degradation MAE {train['tyre_mae']:.2f} s.",
         "",
         "**Why not the old 0.30 s figure?** It scored only laps where the next lap differed from "
         f"this one by under 2.5 s, a filter that uses the answer. On that subset the hybrid scores "
@@ -77,7 +84,7 @@ def render() -> str:
         "",
         "Each circuit is held out (both seasons) and models train on the others. This tests "
         "transfer to a new track, not forecasting, so it ignores race order. "
-        f"{logo['circuits_evaluated']} circuits, {logo['total_test_laps']:,} test laps, all valid-target laps.",
+        f"{logo['circuits_evaluated']} circuits, {logo['total_test_laps']:,} test laps, every racing lap with a next lap.",
         "",
         "| Circuit | Laps | Persistence (ms) | Hybrid (ms) | Hybrid 80% coverage |",
         "|---|---|---|---|---|",

@@ -10,6 +10,8 @@ from typing import Any
 import numpy as np
 import polars as pl
 
+from pitwall.models.imputation import training_medians
+
 try:
     import lightgbm as lgb
 except ImportError:
@@ -37,6 +39,7 @@ class PaceLightGBM:
         self.categorical_features = categorical_features or []
         self.model: Any = None
         self.feature_cols: list[str] = []
+        self.medians: dict[str, float] = {}
         self.version: str = "v0"
 
     def fit(
@@ -47,6 +50,7 @@ class PaceLightGBM:
         target_col: str = "next_clean_lap_s",
     ) -> PaceLightGBM:
         self.feature_cols = feature_cols
+        self.medians = training_medians(train_df, feature_cols)
 
         # Prepare matrices — handle categoricals
         X_train = self._prepare_X(train_df)
@@ -96,7 +100,7 @@ class PaceLightGBM:
             else:
                 # numeric — fill with median
                 try:
-                    med = sub[c].median()
+                    med = self.medians.get(c, sub[c].median())
                     sub = sub.with_columns(pl.col(c).fill_null(med))
                 except Exception:
                     sub = sub.with_columns(pl.col(c).fill_null(0))
@@ -134,7 +138,13 @@ class PaceLightGBM:
         path.mkdir(parents=True, exist_ok=True)
         with open(path / "model.pkl", "wb") as f:
             pickle.dump(
-                {"model": self.model, "feature_cols": self.feature_cols, "params": self.params}, f
+                {
+                    "model": self.model,
+                    "feature_cols": self.feature_cols,
+                    "params": self.params,
+                    "medians": self.medians,
+                },
+                f,
             )
         with open(path / "manifest.json", "w") as f:
             json.dump(
@@ -152,6 +162,7 @@ class PaceLightGBM:
         obj = cls(params=data["params"])
         obj.model = data["model"]
         obj.feature_cols = data["feature_cols"]
+        obj.medians = data.get("medians", {})
         return obj
 
 
@@ -171,6 +182,7 @@ class QuantileLightGBM:
         self.categorical_features = categorical_features or []
         self.models: dict[float, Any] = {}
         self.feature_cols: list[str] = []
+        self.medians: dict[str, float] = {}
         self.version: str = "v2-quantile"
 
     def _prepare_X(self, df: pl.DataFrame) -> Any:
@@ -181,7 +193,7 @@ class QuantileLightGBM:
                 sub = sub.with_columns(pl.col(c).fill_null("UNKNOWN").cast(pl.Utf8))
             else:
                 try:
-                    med = sub[c].median()
+                    med = self.medians.get(c, sub[c].median())
                     sub = sub.with_columns(pl.col(c).fill_null(med))
                 except Exception:
                     sub = sub.with_columns(pl.col(c).fill_null(0))
@@ -201,6 +213,7 @@ class QuantileLightGBM:
         target_col: str = "next_clean_lap_s",
     ) -> QuantileLightGBM:
         self.feature_cols = feature_cols
+        self.medians = training_medians(train_df, feature_cols)
         y_train = train_df[target_col].to_numpy()
         X_train = self._prepare_X(train_df)
         X_valid = None
@@ -263,6 +276,7 @@ class QuantileLightGBM:
                     "alphas": self.alphas,
                     "base_params": self.base_params,
                     "categorical_features": self.categorical_features,
+                    "medians": self.medians,
                 },
                 f,
             )
@@ -291,4 +305,5 @@ class QuantileLightGBM:
         )
         obj.models = data["models"]
         obj.feature_cols = data["feature_cols"]
+        obj.medians = data.get("medians", {})
         return obj

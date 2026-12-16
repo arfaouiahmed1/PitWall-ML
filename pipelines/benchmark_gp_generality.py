@@ -102,8 +102,7 @@ def run_benchmark() -> None:
     print("Building Gold features with sector momentum & target deltas...")
     full_gold = build_pace_features(full_silver)
 
-    # Test laps: every valid-target lap. Filtering them on the label size (the old
-    # |next - current| < 2.5 s) removed the hardest laps and flattered the score.
+    # Training laps: green now and next, without outliers. Test laps are chosen below.
     clean_gold = full_gold.filter(pl.col("is_valid_training_lap_target"))
     print(f"Clean racing laps available: {len(clean_gold):,}")
 
@@ -138,7 +137,10 @@ def run_benchmark() -> None:
 
         # Identify test slice
         test_mask = clean_gold["session_id"].str.contains(f"{p1}|{p2}")
-        test_df = clean_gold.filter(test_mask)
+        # Scored on every lap that is racing at lap t, whatever the next lap turns out to be.
+        test_df = full_gold.filter(
+            pl.col("session_id").str.contains(f"{p1}|{p2}") & pl.col("is_scorable_lap")
+        ).with_columns(pl.col("next_lap_s").alias("next_clean_lap_s"))
         # Training rows may drop large jumps: that only uses training labels.
         train_df = clean_gold.filter(~test_mask & pl.col("target_delta_s").is_not_null())
 

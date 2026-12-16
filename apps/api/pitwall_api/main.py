@@ -38,6 +38,7 @@ from pitwall.schemas.predictions import (
     WhatIfResponse,
 )
 from pitwall.state.race_state import DriverState, RaceState
+from pitwall.storage.db import init_db
 from pitwall.storage.parquet_writer import ParquetPartitionWriter
 from pitwall_api.broadcaster import RaceBroadcaster
 from pitwall_api.live_data import OpenF1Snapshot, OpenF1SnapshotProvider
@@ -291,6 +292,11 @@ async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
         model_metrics, \
         shap_summary, \
         replay_sessions
+
+    try:
+        await init_db()
+    except Exception:
+        logger.exception("Database unavailable; live events will only be written to Parquet")
 
     artifact_dir = settings.artifact_dir
     if not (artifact_dir / "model" / "model.pkl").is_file():
@@ -577,7 +583,7 @@ async def start_live_capture(
 
                 await save_live_event_to_db(event, session_id=str(session_key))
             except Exception:
-                pass
+                logger.exception("Could not store live event")
             live_event_count += 1
             event_timestamp = (
                 event.event_ts.replace(tzinfo=UTC)
@@ -1228,7 +1234,9 @@ def _apply_live_snapshot(snapshot: OpenF1Snapshot) -> None:
             )
         )
     live_state.track_status = str(snapshot.race_state.get("track_status", "UNKNOWN"))
-    race_state = live_state
+    # While a capture is running its state holds the lap history; do not replace it.
+    if live_recorder is None:
+        race_state = live_state
 
 
 @app.get("/race/snapshot")

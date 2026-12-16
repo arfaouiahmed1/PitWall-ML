@@ -22,7 +22,6 @@ from pitwall.features.pace import build_pace_features
 from pitwall.models.pace.hybrid_model import HybridPaceModel
 from pitwall.models.pace.lightgbm_model import PaceLightGBM
 
-TARGET = "next_clean_lap_s"
 FILTER_S = 2.5  # the old hybrid headline kept only laps with |next - current| below this
 BOOTSTRAP_DRAWS = 2000
 
@@ -66,9 +65,9 @@ def main() -> None:
         n_val_races=training["validation_races"],
         schedule_path=cfg["data"]["schedule_path"],
     )
-    test = apply_split(gold, splits["test"]).filter(pl.col("is_valid_training_lap_target"))
+    test = apply_split(gold, splits["test"]).filter(pl.col("is_scorable_lap"))
 
-    y = test[TARGET].to_numpy()
+    y = test["next_lap_s"].to_numpy()
     persistence = test["lap_time_s"].to_numpy()
     point = PaceLightGBM.load(args.model_dir / "model").predict(test)
     hybrid_model = HybridPaceModel.load(args.model_dir / "model_hybrid")
@@ -76,6 +75,7 @@ def main() -> None:
     q = hybrid_model.predict_quantiles(test)
 
     near = np.abs(y - persistence) < FILTER_S
+    clean = test["is_valid_training_lap_target"].to_numpy()
     per_race = {
         sid: {
             "n": int(mask.sum()),
@@ -91,7 +91,7 @@ def main() -> None:
         "seed": seed,
         "split": {k: v for k, v in splits.items() if k != "train"}
         | {"n_train_races": len(splits["train"])},
-        "target": TARGET,
+        "target": "next_lap_s",
         "n_test_laps": len(y),
         "metrics": {
             "persistence_mae_s": _mae(y, persistence),
@@ -100,6 +100,11 @@ def main() -> None:
             "hybrid_rmse_s": float(np.sqrt(np.mean((y - hybrid) ** 2))),
             "hybrid_coverage_80_raw": float(np.mean((y >= q[0.1]) & (y <= q[0.9]))),
             "hybrid_minus_persistence_mae_95ci_s": _bootstrap_ci(y - hybrid, y - persistence, seed),
+            "persistence_median_abs_s": float(np.median(np.abs(y - persistence))),
+            "hybrid_median_abs_s": float(np.median(np.abs(y - hybrid))),
+            "clean_next_lap_n": int(clean.sum()),
+            "clean_next_lap_hybrid_mae_s": _mae(y[clean], hybrid[clean]),
+            "clean_next_lap_persistence_mae_s": _mae(y[clean], persistence[clean]),
             "hybrid_filtered_n": int(near.sum()),
             "hybrid_filtered_mae_s": _mae(y[near], hybrid[near]),
             "persistence_filtered_mae_s": _mae(y[near], persistence[near]),

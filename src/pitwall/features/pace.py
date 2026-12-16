@@ -765,6 +765,15 @@ def build_pace_features(
             green_now = pl.lit(True)  # no track_status column (synthetic): treat as green
             green_next = pl.lit(True)
 
+        # What a test lap may be judged on: only what is known at lap t. The trimmed
+        # target below also looks at lap t+1, which is fine for training but not scoring.
+        known_now = green_now
+        if "is_valid_training_lap" in df.columns:
+            known_now = known_now & pl.col("is_valid_training_lap")
+        df = df.with_columns(pl.col("next_clean_lap_s").alias("next_lap_s")).with_columns(
+            (known_now & pl.col("next_lap_s").is_not_null()).alias("is_scorable_lap")
+        )
+
         # Outlier trim: the next lap must not blow out vs the rolling median.
         # Fallback: when the median is null (short stint start), reject any
         # target > 25% slower than the session/lap baseline — this catches
