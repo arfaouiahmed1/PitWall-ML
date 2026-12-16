@@ -60,7 +60,6 @@
   "training": {
     "test_races": 3,
     "validation_races": 2,
-    "cqr_window_races": 3,
     "min_laps_per_stint": 3,
     "random_state": 42
   },

@@ -1,5 +1,5 @@
 {
-  "git_sha": "82e76179e91d3a5b4293b230b20373b0314ce27a",
+  "git_sha": "88fe3d8eaceffe948b3277dbff9a31b63eaea13a",
   "config": "configs/evaluation.yaml",
   "seed": 42,
   "split": {
@@ -14,37 +14,42 @@
     ],
     "n_train_races": 43
   },
-  "target": "next_clean_lap_s",
-  "n_test_laps": 2710,
+  "target": "next_lap_s",
+  "n_test_laps": 2748,
   "metrics": {
-    "persistence_mae_s": 0.442471217712177,
-    "point_lgbm_mae_s": 0.7786276686412404,
-    "hybrid_mae_s": 0.41913931060120396,
-    "hybrid_rmse_s": 0.9505220617920922,
-    "hybrid_coverage_80_raw": 0.7601476014760148,
+    "persistence_mae_s": 0.6768497088791847,
+    "point_lgbm_mae_s": 1.045164635924982,
+    "hybrid_mae_s": 0.6522225032703799,
+    "hybrid_rmse_s": 2.4990503016856813,
+    "hybrid_coverage_80_raw": 0.7580058224163028,
     "hybrid_minus_persistence_mae_95ci_s": [
-      -0.03121932156361061,
-      -0.015394786563724554
+      -0.03273538199965691,
+      -0.016736430837030022
     ],
-    "hybrid_filtered_n": 2628,
-    "hybrid_filtered_mae_s": 0.28777921174905136,
-    "persistence_filtered_mae_s": 0.298316210045662
+    "persistence_median_abs_s": 0.20250000000000057,
+    "hybrid_median_abs_s": 0.205204301622409,
+    "clean_next_lap_n": 2710,
+    "clean_next_lap_hybrid_mae_s": 0.41731497536841206,
+    "clean_next_lap_persistence_mae_s": 0.442471217712177,
+    "hybrid_filtered_n": 2631,
+    "hybrid_filtered_mae_s": 0.2874485033430435,
+    "persistence_filtered_mae_s": 0.29843595591030014
   },
   "per_test_race": {
     "2025_Las Vegas Grand Prix_R": {
-      "n": 726,
-      "persistence_mae_s": 0.38221487603305787,
-      "hybrid_mae_s": 0.3845225811070868
+      "n": 743,
+      "persistence_mae_s": 0.7213647375504711,
+      "hybrid_mae_s": 0.7212232116248571
     },
     "2025_Qatar Grand Prix_R": {
-      "n": 902,
-      "persistence_mae_s": 0.45525277161862526,
-      "hybrid_mae_s": 0.41369211905703157
+      "n": 923,
+      "persistence_mae_s": 0.8808645720476705,
+      "hybrid_mae_s": 0.8383265305375776
     },
     "2025_Abu Dhabi Grand Prix_R": {
       "n": 1082,
       "persistence_mae_s": 0.4722467652495377,
-      "hybrid_mae_s": 0.4469074366507165
+      "hybrid_mae_s": 0.44608429303470526
     }
   }
 }
