@@ -9,7 +9,6 @@ import { TrackDominance, type DominanceRow } from "@/components/TrackDominance";
 import { StrategyBattle } from "@/components/StrategyBattle";
 import { EventFeed, type FeedEvent } from "@/components/EventFeed";
 import { DriverAvatar } from "@/components/DriverAvatar";
-import { DataBadge } from "@/components/DataBadge";
 import { SessionStatusRail } from "@/components/ops/SessionStatusRail";
 import { InsightMetric } from "@/components/ops/InsightMetric";
 import { HISTORICAL_REPLAYS, getCalendarStatus, formatCountdown, type HistoricalReplayOption } from "@/lib/calendar";
@@ -25,6 +24,11 @@ function parseLap(str: string): number {
   const m = /^(\d+):(\d+\.\d+)$/.exec(str);
   if (!m) return 79.5;
   return Number(m[1]) * 60 + Number(m[2]);
+}
+
+/** A missing reading shows as a dash, never as a stand-in number. */
+function percent(value: number | undefined, scale = 1): string {
+  return value === undefined ? "—" : `${(value * scale).toFixed(0)}%`;
 }
 
 export default function RacePage() {
@@ -111,41 +115,25 @@ export default function RacePage() {
     return result;
   }, [baseRows]);
 
+  // The two cars closest on the road; nothing is shown until real gaps arrive.
   const battlePair = useMemo(() => {
-    if (baseRows.length < 2) return { a: undefined, b: undefined, delta: 0.9, prob: 0.18 };
-    // find closest battle within 2s
-    let best = { i: 1, gap: Number.POSITIVE_INFINITY };
+    const gapOf = (row: (typeof baseRows)[number]) =>
+      row.gap === "LEADER" ? 0 : Number(row.gap?.replace("+", "") ?? Number.NaN);
+    let best: { i: number; gap: number } | undefined;
     for (let i = 1; i < baseRows.length; i++) {
-      const gap = Number((baseRows[i].gap ?? "0").replace("+", "")) - Number((baseRows[i - 1].gap ?? "0").replace("+", ""));
-      if (gap < best.gap) best = { i, gap };
+      const gap = gapOf(baseRows[i]) - gapOf(baseRows[i - 1]);
+      if (Number.isFinite(gap) && (!best || gap < best.gap)) best = { i, gap };
     }
-    const index = best.gap < 2 ? best.i : 1;
-    const a = baseRows[index];
-    const b = baseRows[index - 1];
-    const delta = Number((a.gap ?? "0").replace("+", "")) - Number((b.gap ?? "0").replace("+", ""));
-    const prob = Math.max(0.08, Math.min(0.78, 0.52 - delta * 0.18 + ((a.tyreAge ?? 0) - (b.tyreAge ?? 0)) * 0.02));
-    return {
-      a: {
-        code: a.code ?? String(a.driver_number),
-        driverNumber: a.driver_number,
-        color: a.color ?? "#243447",
-        team: a.team,
-        tyre: a.tyre,
-        tyreAge: a.tyreAge,
-        gapToLeader: a.gapToLeader ?? a.gap,
-      },
-      b: {
-        code: b.code ?? String(b.driver_number),
-        driverNumber: b.driver_number,
-        color: b.color ?? "#243447",
-        team: b.team,
-        tyre: b.tyre,
-        tyreAge: b.tyreAge,
-        gapToLeader: b.gapToLeader ?? b.gap,
-      },
-      delta,
-      prob,
-    };
+    if (!best) return undefined;
+    const driverOf = (row: (typeof baseRows)[number]) => ({
+      code: row.code ?? String(row.driver_number),
+      driverNumber: row.driver_number,
+      color: row.color ?? "#243447",
+      team: row.team,
+      tyre: row.tyre,
+      tyreAge: row.tyreAge,
+    });
+    return { a: driverOf(baseRows[best.i]), b: driverOf(baseRows[best.i - 1]), gap: best.gap };
   }, [baseRows]);
 
   const feedEvents: FeedEvent[] = useMemo(() => {
@@ -339,7 +327,6 @@ export default function RacePage() {
                 : `Replaying ${activeReplay.sessionName} : predictions run through the same dual-paradigm pipeline as live timing.`}
           </span>
         </div>
-        <span className="hidden md:flex items-center gap-2"><span className="text-[10px] font-mono text-pitwall-muted">Macro MAE: 0.363s • Coverage: 78.0% • p95: 6.5ms</span><DataBadge variant="MOCK" detail="pinned benchmark snapshot" /></span>
       </div>
 
       {/* Cockpit density grid : 12 cols */}
@@ -365,24 +352,24 @@ export default function RacePage() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
                 <InsightMetric
                   label="NEXT LAP FORECAST"
-                  value={leaderRow.pace?.q50 ? `${Math.floor(leaderRow.pace.q50/60)}:${(leaderRow.pace.q50%60).toFixed(2).padStart(5,"0")}` : (leaderRow.gap ?? "LEADER")}
+                  value={leaderRow.pace?.q50 ? `${Math.floor(leaderRow.pace.q50/60)}:${(leaderRow.pace.q50%60).toFixed(2).padStart(5,"0")}` : "—"}
                   thresholdLabel="CQR 80%"
                   status="healthy"
-                  note={`80% ±${leaderRow.pace?.q10 && leaderRow.pace?.q90 ? ((leaderRow.pace.q90 - leaderRow.pace.q10) / 2).toFixed(3) : "0.320"}s band`}
+                  note={leaderRow.pace?.q10 && leaderRow.pace?.q90 ? `80% ±${((leaderRow.pace.q90 - leaderRow.pace.q10) / 2).toFixed(3)}s band` : "no forecast yet"}
                 />
                 <InsightMetric
                   label="PIT HAZARD (NEXT 3L)"
-                  value={`${leaderRow.pit?.p3 ?? 35}%`}
-                  thresholdLabel={`1L: ${leaderRow.pit?.p1 ?? 15}%`}
-                  status={(leaderRow.pit?.p3 ?? 35) > 60 ? "warning" : "normal"}
-                  note={`5L cumulative risk: ${leaderRow.pit?.p5 ?? 75}%`}
+                  value={percent(leaderRow.pit?.p3)}
+                  thresholdLabel={`1L: ${percent(leaderRow.pit?.p1)}`}
+                  status={(leaderRow.pit?.p3 ?? 0) > 60 ? "warning" : "normal"}
+                  note={`5L cumulative risk: ${percent(leaderRow.pit?.p5)}`}
                 />
                 <InsightMetric
                   label="PROJECTED WIN / PODIUM"
-                  value={`${((leaderRow.finishing?.p1 ?? 0.35)*100).toFixed(0)}%`}
+                  value={percent(leaderRow.finishing?.p1, 100)}
                   unit="P1"
                   status="healthy"
-                  note={`Podium: ${((leaderRow.finishing?.podium ?? 0.65)*100).toFixed(0)}% • Points: ${((leaderRow.finishing?.points ?? 0.85)*100).toFixed(0)}%`}
+                  note={`Podium: ${percent(leaderRow.finishing?.podium, 100)} • Points: ${percent(leaderRow.finishing?.points, 100)}`}
                 />
               </div>
             </div>
@@ -397,7 +384,7 @@ export default function RacePage() {
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-12 lg:col-span-4"><TrackDominance rows={dominanceRows} leaderCode={leaderRow?.code ?? "VER"} /></div>
-        <div className="col-span-12 lg:col-span-4"><StrategyBattle driverA={battlePair.a} driverB={battlePair.b} pitWindowDelta={battlePair.delta} overtakeProb={battlePair.prob} /></div>
+        <div className="col-span-12 lg:col-span-4"><StrategyBattle driverA={battlePair?.a} driverB={battlePair?.b} gap={battlePair?.gap} /></div>
         <div className="col-span-12 lg:col-span-4"><EventFeed events={feedEvents} maxItems={12} isOffTrack={mode === "OFF_TRACK"} /></div>
       </div>
 

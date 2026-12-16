@@ -264,6 +264,7 @@ def simulate_what_if(
 
     return {
         "re_entry_position_dist": distribution,
+        "baseline_position_dist": {int(p): float((base == p).mean()) for p in np.unique(base)},
         "time_delta_s": float(new_gap[-1] - base_gap[-1]),
         "win_prob_delta": float((new == 1).mean() - (base == 1).mean()),
         "cliff_risk": _cliff_risk(

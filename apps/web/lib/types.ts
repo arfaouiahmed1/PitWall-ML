@@ -96,6 +96,7 @@ export type WhatIfRequest = {
   remaining_laps: number;
   current_lap: number;
   simulations?: number;
+  replay_id?: string | null;
 };
 export type WhatIfResponse = {
   projected_reentry_position: number;

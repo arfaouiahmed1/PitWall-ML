@@ -1625,17 +1625,30 @@ async def monitoring_overview() -> dict[str, Any]:
     }
 
 
-def _simulation_inputs():
-    """The current race as simulator drivers, their features and the models to use."""
+async def _replay_state(replay_id: str, lap: int) -> RaceState:
+    """The state of a recorded race once ``lap`` laps have been run."""
+    replay = replay_sessions.get(replay_id)
+    if replay is None:
+        raise HTTPException(status_code=404, detail="unknown replay_id")
+    state = RaceState(session_id=replay.id)
+    source = ParquetReplaySource(ReplayConfig(bronze_path=replay.path, speed="MAX"))
+    async for event in source.events():
+        if (event.payload.get("lap_number") or 0) <= lap:
+            state.apply(event)
+    return state
+
+
+def _simulation_inputs(state: RaceState):
+    """A race as simulator drivers, their features and the models to use."""
     from pitwall.simulation.engine import inputs_from_state
 
-    if not race_state.drivers:
+    if not state.drivers:
         raise HTTPException(status_code=503, detail="race_state_empty")
     pace = hybrid_model if hybrid_model is not None else quantile_model
     if pace is None:
         raise HTTPException(status_code=503, detail="model_unavailable")
     drivers, features = inputs_from_state(
-        list(race_state.drivers.values()), race_state.session_id, race_state.total_laps
+        list(state.drivers.values()), state.session_id, state.total_laps
     )
     if not drivers:
         raise HTTPException(status_code=503, detail="no timed laps yet")
@@ -1661,7 +1674,7 @@ async def simulate(payload: SimulateRequest | None = None) -> dict[str, Any]:
     from pitwall.simulation.engine import simulate_race
 
     body = payload or SimulateRequest()
-    drivers, features, pace = _simulation_inputs()
+    drivers, features, pace = _simulation_inputs(race_state)
     return await _run_simulation(
         simulate_race,
         drivers,
@@ -1685,7 +1698,8 @@ async def whatif(req: WhatIfRequest) -> WhatIfResponse:
     except Exception:
         pass
 
-    drivers, features, pace = _simulation_inputs()
+    state = await _replay_state(req.replay_id, req.current_lap) if req.replay_id else race_state
+    drivers, features, pace = _simulation_inputs(state)
     if str(req.driver_number) not in {d.driver_id for d in drivers}:
         raise HTTPException(status_code=404, detail="driver is not in the current race")
     result = await _run_simulation(
