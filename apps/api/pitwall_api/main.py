@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -491,6 +492,7 @@ async def health() -> dict[str, Any]:
 
     return {
         "status": overall_status,
+        "build": os.getenv("PITWALL_BUILD_SHA") or None,
         "model_version": model_version,
         "model": {
             "loaded": model_loaded,

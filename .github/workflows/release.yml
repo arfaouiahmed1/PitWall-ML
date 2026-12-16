@@ -69,6 +69,7 @@ jobs:
         with:
           context: .
           push: true
+          build-args: BUILD_SHA=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
@@ -98,10 +99,12 @@ jobs:
           API_URL: ${{ vars.PITWALL_API_URL }}
         run: |
           test -n "$API_URL" || { echo "variable PITWALL_API_URL is not set" >&2; exit 1; }
+          # The old container keeps answering during a deploy, so wait for this commit.
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --max-time 20 "${API_URL%/}/health" > /dev/null; then
-              echo "healthy after ${attempt} checks"; exit 0
+            build=$(curl --fail --silent --max-time 20 "${API_URL%/}/health" | jq -r .build || true)
+            if [ "$build" = "$GITHUB_SHA" ]; then
+              echo "new version healthy after ${attempt} checks"; exit 0
             fi
             sleep 20
           done
-          echo "service did not become healthy" >&2; exit 1
+          echo "the new version did not answer" >&2; exit 1
