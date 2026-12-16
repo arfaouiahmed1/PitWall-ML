@@ -1032,13 +1032,8 @@ def main() -> None:
         _hyb.fit(_tr_clean, _val_clean, feature_cols=feature_cols, target_col=_target_delta)
 
         # Evaluate on test
-        _te_clean = (
-            test_df.filter(
-                pl.col("target_delta_s").is_not_null() & (pl.col("target_delta_s").abs() < 2.5)
-            )
-            if "target_delta_s" in test_df.columns
-            else test_df
-        )
+        # Every test lap: target_delta_s is null beyond 2.5 s, so filtering on it would flatter.
+        _te_clean = test_df
         if len(_te_clean) > 0:
             _p_hyb_abs = _hyb.predict(_te_clean)
             _y_hyb_true = _te_clean[target].to_numpy()
@@ -1090,13 +1085,8 @@ def main() -> None:
             tree_model=_hybrid_model_to_save,
             target_col=_r_target_delta,
         )
-        _r_te = (
-            test_df.filter(
-                pl.col("target_delta_s").is_not_null() & (pl.col("target_delta_s").abs() < 2.5)
-            )
-            if "target_delta_s" in test_df.columns
-            else test_df
-        )
+        # Every test lap: target_delta_s is null beyond 2.5 s, so filtering on it would flatter.
+        _r_te = test_df
         if len(_r_te) > 0:
             _p_router_abs = _router.predict(_r_te)
             _y_router_true = _r_te[target].to_numpy()
