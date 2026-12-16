@@ -70,7 +70,11 @@ export default function RacePage() {
     setSpeed(s);
   };
 
-  const baseRows: RaceRow[] = useMemo(() => (snapshot.rows.length > 0 ? snapshot.rows : []), [snapshot.rows]);
+  // Every widget below identifies a driver by number, so rows without one are dropped.
+  const baseRows = useMemo(
+    () => snapshot.rows.filter((row): row is RaceRow & { driver_number: number } => row.driver_number !== undefined),
+    [snapshot.rows],
+  );
 
   const dots: DriverDot[] = useMemo(() => {
     return baseRows.slice(0, 10).map((row) => {
@@ -82,14 +86,16 @@ export default function RacePage() {
 
   const dominanceRows: DominanceRow[] = useMemo(() => {
     const leader = baseRows.find((r) => r.position === 1) ?? baseRows[0];
-    if (!leader?.sectorTimes) return [];
+    const { s1: l1, s2: l2, s3: l3 } = leader?.sectorTimes ?? {};
+    if (l1 === undefined || l2 === undefined || l3 === undefined) return [];
 
     const result: DominanceRow[] = [];
     for (const row of baseRows.slice(0, 10)) {
-      if (!row.sectorTimes) continue;
-      const s1 = Number((row.sectorTimes.s1 - leader.sectorTimes.s1).toFixed(3));
-      const s2 = Number((row.sectorTimes.s2 - leader.sectorTimes.s2).toFixed(3));
-      const s3 = Number((row.sectorTimes.s3 - leader.sectorTimes.s3).toFixed(3));
+      const { s1: r1, s2: r2, s3: r3 } = row.sectorTimes ?? {};
+      if (r1 === undefined || r2 === undefined || r3 === undefined) continue;
+      const s1 = Number((r1 - l1).toFixed(3));
+      const s2 = Number((r2 - l2).toFixed(3));
+      const s3 = Number((r3 - l3).toFixed(3));
       const total = Number((s1 + s2 + s3).toFixed(3));
       result.push({
         code: row.code ?? String(row.driver_number),
@@ -117,7 +123,7 @@ export default function RacePage() {
     const a = baseRows[index];
     const b = baseRows[index - 1];
     const delta = Number((a.gap ?? "0").replace("+", "")) - Number((b.gap ?? "0").replace("+", ""));
-    const prob = Math.max(0.08, Math.min(0.78, 0.52 - delta * 0.18 + (a.tyreAge - b.tyreAge) * 0.02));
+    const prob = Math.max(0.08, Math.min(0.78, 0.52 - delta * 0.18 + ((a.tyreAge ?? 0) - (b.tyreAge ?? 0)) * 0.02));
     return {
       a: {
         code: a.code ?? String(a.driver_number),
@@ -354,7 +360,7 @@ export default function RacePage() {
                   size={32}
                 />
                 <h3 className="font-black text-xs tracking-widest">SELECTED • {lastName(leaderInfo.name).toUpperCase()} P{leaderRow.position} • {leaderInfo.team}</h3>
-                <span className="ml-auto text-[10px] px-2 py-1 rounded-full bg-pitwall-bg border border-pitwall-border text-pitwall-muted font-mono">tyre {COMPOUND_NAMES[leaderRow.tyre] ?? leaderRow.tyre} • age {leaderRow.tyreAge} • wear {leaderRow.tyreWear}%</span>
+                <span className="ml-auto text-[10px] px-2 py-1 rounded-full bg-pitwall-bg border border-pitwall-border text-pitwall-muted font-mono">tyre {leaderRow.tyre ? COMPOUND_NAMES[leaderRow.tyre] : "?"} • age {leaderRow.tyreAge} • wear {leaderRow.tyreWear}%</span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
                 <InsightMetric

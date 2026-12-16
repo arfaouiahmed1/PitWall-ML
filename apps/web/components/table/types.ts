@@ -47,11 +47,12 @@ export type RaceRow = {
 };
 
 export type EnrichedRow = RaceRow & {
-  rowKey: string;
+  driver_number: number;
+  position: number;
   info: {
-    name?: string;
-    code?: string;
-    team?: string;
+    name: string;
+    code: string;
+    team: string;
     color: string;
     image?: string;
   };

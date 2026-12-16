@@ -61,7 +61,7 @@ export const DriverPaceSparkline = React.memo(function DriverPaceSparkline({
       </div>
       <div className="mt-1.5 flex items-center gap-1.5">
         <span className="text-[9px] font-mono text-pitwall-steel">{hasQ10 ? q10 : "-"}</span>
-        {widthPct !== undefined ? <span className="flex-1 h-1.5 rounded-full bg-pitwall-border overflow-hidden relative">
+        {widthPct !== undefined && half !== undefined ? <span className="flex-1 h-1.5 rounded-full bg-pitwall-border overflow-hidden relative">
           <span
             className="absolute inset-y-0 rounded-full"
             style={{
