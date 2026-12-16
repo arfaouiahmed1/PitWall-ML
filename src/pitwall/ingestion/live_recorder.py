@@ -14,7 +14,6 @@ import contextlib
 import logging
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -544,26 +543,9 @@ class LiveRaceRecorder:
             return None
 
         try:
-            from pitwall.simulation.engine import _build_features_for_prediction
+            from pitwall.features.live import live_features
 
-            @dataclass
-            class _SimDriver:
-                tyre_age: int = 0
-                compound: str = "MEDIUM"
-                stint_no: int = 1
-                lap_number: int = 1
-                position: int = 0
-                gap_to_leader_s: float = 0.0
-
-            d = _SimDriver()
-            d.tyre_age = getattr(ds, "tyre_age", 0) or 0
-            d.compound = getattr(ds, "compound", "MEDIUM") or "MEDIUM"
-            d.stint_no = getattr(ds, "stint_no", 1) or 1
-            d.lap_number = getattr(ds, "last_lap_no", 1) or 1
-            d.position = getattr(ds, "position", 0) or 0
-            d.gap_to_leader_s = getattr(ds, "gap_to_leader_s", 0.0) or 0.0
-
-            features = _build_features_for_prediction(d, race_progress=0.5)  # type: ignore
+            features = live_features([ds], self.state.session_id)
 
             if self.quantile_model is not None:
                 qd = self.quantile_model.predict(features)
@@ -592,7 +574,7 @@ class LiveRaceRecorder:
 
             return prediction
         except Exception as exc:
-            logger.debug("Inference generation failed for driver %s: %s", dn, exc)
+            logger.warning("Inference generation failed for driver %s: %s", dn, exc, exc_info=True)
             return None
 
     async def _emit_event(self, event: RaceEvent, prediction: dict[str, Any] | None) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
+from pitwall.features.live import live_features
 from pitwall.ingestion.live_recorder import LiveRaceRecorder
 from pitwall.ingestion.replay import (
     ParquetReplaySource,
@@ -178,6 +180,7 @@ def refresh_era_drift_cache() -> EraDriftResponse:
 
 # --- App state ---
 settings = ServingSettings.from_env()
+logger = logging.getLogger(__name__)
 race_state = RaceState(session_id="uninitialized")
 ml_model = None
 quantile_model = None
@@ -385,9 +388,7 @@ async def security_headers_middleware(request: Request, call_next):  # type: ign
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault(
-        "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
-    )
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     return response
 
 
@@ -438,9 +439,7 @@ async def health() -> dict[str, Any]:
     stale = None
     if recorder_running and live_recorder is not None:
         last_event_ts = live_recorder.state.last_update.isoformat()
-        age = (
-            datetime.now(UTC) - live_recorder.state.last_update.astimezone(UTC)
-        ).total_seconds()
+        age = (datetime.now(UTC) - live_recorder.state.last_update.astimezone(UTC)).total_seconds()
         data_age_seconds = round(age, 2)
         stale = age > live_recorder.stale_after_seconds
 
@@ -695,24 +694,7 @@ async def get_pace_predictions() -> list[dict[str, Any]]:
             active_quantile = hybrid_model if hybrid_model is not None else quantile_model
         use_circuit_routing = active_quantile is adaptive_router and adaptive_router is not None
         if active_quantile is not None:
-            drivers = list(race_state.drivers.values())
-            sim_like = []
-            for ds in drivers:
-
-                class _D:
-                    pass
-
-                d = _D()
-                d.tyre_age = getattr(ds, "tyre_age", 0) or 0
-                d.compound = getattr(ds, "compound", "MEDIUM") or "MEDIUM"
-                d.stint_no = getattr(ds, "stint_no", 1) or 1
-                d.lap_number = getattr(ds, "last_lap_no", 1) or 1
-                d.position = getattr(ds, "position", 0) or 0
-                d.gap_to_leader_s = getattr(ds, "gap_to_leader_s", 0) or 0
-                sim_like.append(d)
-            from pitwall.simulation.engine import _build_batch_features as _bb
-
-            batch = _bb(sim_like, race_progress=0.5)  # type: ignore
+            batch = live_features(race_state.drivers.values(), race_state.session_id)
             if use_circuit_routing:
                 qd = active_quantile.predict_quantiles(batch, circuit=race_state.session_id)
             else:
@@ -724,14 +706,17 @@ async def get_pace_predictions() -> list[dict[str, Any]]:
             q10a, q50a, q90a = qd[0.1], qd[0.5], qd[0.9]
             preds: list[dict[str, Any]] = []
             for i, (dn, ds) in enumerate(race_state.drivers.items()):
+                # Without a lap time the models have no baseline to add their delta to.
+                known = ds.last_lap_s is not None
+                q = (q10a[i], q50a[i], q90a[i]) if known else (89.4, 90.0, 90.6)
                 preds.append(
                     PacePrediction(
                         driver_number=dn,
                         lap_number=getattr(ds, "last_lap_no", 0) or 0,
-                        q10=round(float(q10a[i]), 3),
-                        q50=round(float(q50a[i]), 3),
-                        q90=round(float(q90a[i]), 3),
-                        model_version=model_version,
+                        q10=round(float(q[0]), 3),
+                        q50=round(float(q[1]), 3),
+                        q90=round(float(q[2]), 3),
+                        model_version=model_version if known else "heuristic-fallback",
                     ).model_dump()
                 )
             try:
@@ -742,7 +727,7 @@ async def get_pace_predictions() -> list[dict[str, Any]]:
                 pass
             return preds
     except Exception:
-        pass
+        logger.exception("Quantile pace prediction failed, falling back")
     # Fallback to point model or heuristic
     preds: list[dict[str, Any]] = []
     for dn, ds in race_state.drivers.items():
@@ -750,25 +735,14 @@ async def get_pace_predictions() -> list[dict[str, Any]]:
         age = ds.tyre_age or 0
         # if point model available try it
         point = None
+        source = model_version
         try:
-            if ml_model is not None:
-                from pitwall.simulation.engine import _build_features_for_prediction
-
-                class _D2:
-                    pass
-
-                d2 = _D2()
-                d2.tyre_age = age
-                d2.compound = getattr(ds, "compound", "MEDIUM") or "MEDIUM"
-                d2.stint_no = getattr(ds, "stint_no", 1) or 1
-                d2.lap_number = getattr(ds, "last_lap_no", 1) or 1
-                d2.position = getattr(ds, "position", 0) or 0
-                d2.gap_to_leader_s = getattr(ds, "gap_to_leader_s", 0) or 0
-                df = _build_features_for_prediction(d2, race_progress=0.5)  # type: ignore
-                point = float(ml_model.predict(df)[0])
+            if ml_model is not None and ds.last_lap_s is not None:
+                point = float(ml_model.predict(live_features([ds], race_state.session_id))[0])
         except Exception:
-            point = None
+            logger.exception("Point pace prediction failed for driver %s", dn)
         if point is None:
+            source = "heuristic-fallback"
             point = base + age * 0.08 + (0.1 if getattr(ds, "compound", "") == "SOFT" else 0)
         preds.append(
             PacePrediction(
@@ -777,7 +751,7 @@ async def get_pace_predictions() -> list[dict[str, Any]]:
                 q10=round(point - 0.55, 3),
                 q50=round(point, 3),
                 q90=round(point + 0.65, 3),
-                model_version=model_version,
+                model_version=source,
             ).model_dump()
         )
     return preds
@@ -791,22 +765,11 @@ async def get_tyre_predictions() -> list[dict[str, Any]]:
         deg = None
         try:
             if tyre_model is not None:
-                from pitwall.simulation.engine import _build_features_for_prediction
-
-                class _D:
-                    pass
-
-                d = _D()
-                d.tyre_age = getattr(ds, "tyre_age", 0) or 0
-                d.compound = getattr(ds, "compound", "MEDIUM") or "MEDIUM"
-                d.stint_no = getattr(ds, "stint_no", 1) or 1
-                d.lap_number = getattr(ds, "last_lap_no", 1) or 1
-                d.position = getattr(ds, "position", 0) or 0
-                d.gap_to_leader_s = 0
-                df = _build_features_for_prediction(d, race_progress=0.5)  # type: ignore
-                deg = float(tyre_model.predict(df)[0])
+                features = live_features([ds], race_state.session_id)
+                deg = float(tyre_model.predict(features)[0])
         except Exception:
-            pass
+            logger.exception("Tyre prediction failed for driver %s", dn)
+        source = model_version if deg is not None else "heuristic-fallback"
         if deg is None:
             deg = float((getattr(ds, "tyre_age", 0) or 0) * 0.07)
         out.append(
@@ -816,7 +779,7 @@ async def get_tyre_predictions() -> list[dict[str, Any]]:
                 "compound": getattr(ds, "compound", "UNKNOWN"),
                 "degradation_s": round(deg, 3),
                 "degradation_per_lap": round(deg / max(getattr(ds, "tyre_age", 1) or 1, 1), 3),
-                "model_version": model_version,
+                "model_version": source,
             }
         )
     return out
@@ -831,23 +794,12 @@ async def get_pit_predictions() -> list[dict[str, Any]]:
         prob1 = None
         try:
             if pit_model is not None:
-                from pitwall.simulation.engine import _build_features_for_prediction
-
-                class _D:
-                    pass
-
-                d = _D()
-                d.tyre_age = getattr(ds, "tyre_age", 0) or 0
-                d.compound = getattr(ds, "compound", "MEDIUM") or "MEDIUM"
-                d.stint_no = getattr(ds, "stint_no", 1) or 1
-                d.lap_number = getattr(ds, "last_lap_no", 1) or 1
-                d.position = getattr(ds, "position", 0) or 0
-                d.gap_to_leader_s = 0
-                df = _build_features_for_prediction(d, race_progress=0.5)  # type: ignore
-                prob3 = float(pit_model.predict_proba(df)[0])
+                features = live_features([ds], race_state.session_id)
+                prob3 = float(pit_model.predict_proba(features)[0])
                 prob1 = prob3 * 0.35  # approx next lap is ~35% of 3-lap window
         except Exception:
-            pass
+            logger.exception("Pit prediction failed for driver %s", dn)
+        source = model_version if prob3 is not None else "heuristic-fallback"
         if prob3 is None:
             age = getattr(ds, "tyre_age", 0) or 0
             prob3 = 0.35 if age >= 14 else 0.12 if age >= 12 else 0.03
@@ -858,7 +810,7 @@ async def get_pit_predictions() -> list[dict[str, Any]]:
                 "pit_next_lap_prob": round(float(prob1), 3),
                 "pit_next_3_prob": round(float(prob3), 3),
                 "tyre_age": getattr(ds, "tyre_age", 0),
-                "model_version": model_version,
+                "model_version": source,
             }
         )
     return out
@@ -1443,9 +1395,7 @@ async def registry_promotion() -> dict[str, Any]:
 @app.get("/weather/latest", tags=["Weather"])
 async def get_latest_weather(session_id: str | None = None) -> dict[str, Any]:
     """Return the most recent persisted weather observation from the database."""
-    sid = session_id or (
-        str(live_session_key) if live_session_key else str(race_state.session_id)
-    )
+    sid = session_id or (str(live_session_key) if live_session_key else str(race_state.session_id))
     try:
         from pitwall.storage.db import get_latest_weather_from_db
 
@@ -1493,13 +1443,9 @@ async def get_latest_weather(session_id: str | None = None) -> dict[str, Any]:
 
 
 @app.get("/weather/history", tags=["Weather"])
-async def get_weather_history(
-    session_id: str | None = None, limit: int = 50
-) -> dict[str, Any]:
+async def get_weather_history(session_id: str | None = None, limit: int = 50) -> dict[str, Any]:
     """Return historical persisted weather observations for a session."""
-    sid = session_id or (
-        str(live_session_key) if live_session_key else str(race_state.session_id)
-    )
+    sid = session_id or (str(live_session_key) if live_session_key else str(race_state.session_id))
     try:
         from pitwall.storage.db import get_weather_history_from_db
 
