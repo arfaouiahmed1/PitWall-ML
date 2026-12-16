@@ -36,6 +36,10 @@ jobs:
       - name: Integration + replay tests
         run: pytest tests/integration tests/replay -q
       - name: Validate compose
+        # Throwaway values: compose only needs them set to parse the file.
+        env:
+          POSTGRES_PASSWORD: ci-only
+          GRAFANA_ADMIN_PASSWORD: ci-only
         run: docker compose config >/dev/null && echo "compose ok"
       - name: Training smoke test (synthetic fallback, no network)
         run: python -m pipelines.train --config configs/development.yaml --max-rows 2000 --output-dir artifacts/smoke
@@ -109,4 +113,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Smoke — compose build check
+        # Throwaway values: compose only needs them set to parse the file.
+        env:
+          POSTGRES_PASSWORD: ci-only
+          GRAFANA_ADMIN_PASSWORD: ci-only
         run: docker compose config --images
