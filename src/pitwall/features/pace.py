@@ -73,6 +73,8 @@ _GREEN_STATUS_PATTERN: Final[str] = r"^[1;]*$"
 """Matches only green-flag codes: '1' (green) repeated, with ';' separators (e.g. '1', '1;1')."""
 
 _TARGET_OUTLIER_FACTOR: Final[float] = 1.07
+_NOMINAL_STINT_LAPS: Final[float] = 30.0
+_LONGEST_RACE_LAPS: Final[int] = 100
 """Null the target when the next lap exceeds this factor times rolling_median_5."""
 
 # Climatological defaults when weather is entirely missing
@@ -613,50 +615,13 @@ def _add_hard_compound_features(df: pl.DataFrame) -> pl.DataFrame:
             pl.col("compound_temp_interaction").fill_null(0.0).alias("compound_temp_interaction")
         )
 
-    # stint_progress_ratio: (tyre_age+1) / estimated_stint_length
+    # stint_progress_ratio: tyre age against a nominal stint length. The real stint
+    # length is only known once the driver pits, so it must not appear here.
     if "stint_progress_ratio" not in df.columns:
-        # group by session/driver/stint to get max tyre_age per stint
-        group_cols = [c for c in ["session_id", "driver_number", "stint_no"] if c in df.columns]
-        if "tyre_age" in df.columns and group_cols:
-            try:
-                max_per_stint = df.group_by(group_cols).agg(
-                    pl.col("tyre_age").max().alias("_stint_len")
-                )
-                df = df.join(max_per_stint, on=group_cols, how="left")
-                df = df.with_columns(
-                    (
-                        (pl.col("tyre_age").fill_null(0.0) + 1.0)
-                        / (pl.col("_stint_len").fill_null(25.0) + 1.0)
-                    )
-                    .clip(0.0, 1.5)
-                    .alias("stint_progress_ratio")
-                ).drop("_stint_len")
-            except Exception:
-                df = df.with_columns(
-                    ((pl.col("tyre_age").fill_null(0.0) + 1.0) / 30.0)
-                    .clip(0.0, 1.0)
-                    .alias("stint_progress_ratio")
-                )
-        elif "tyre_age" in df.columns:
-            df = df.with_columns(
-                ((pl.col("tyre_age").fill_null(0.0) + 1.0) / 30.0)
-                .clip(0.0, 1.0)
-                .alias("stint_progress_ratio")
-            )
-        elif "lap_number" in df.columns and group_cols:
-            try:
-                # fallback via lap_number if tyre_age missing
-                max_per_stint = df.group_by(group_cols).agg(pl.col("lap_number").max().alias("_lm"))
-                df = df.join(max_per_stint, on=group_cols, how="left")
-                df = df.with_columns(
-                    (pl.col("lap_number").fill_null(1.0) / pl.col("_lm").fill_null(57.0))
-                    .clip(0.0, 1.0)
-                    .alias("stint_progress_ratio")
-                ).drop("_lm")
-            except Exception:
-                df = df.with_columns(pl.lit(0.5).alias("stint_progress_ratio"))
-        else:
-            df = df.with_columns(pl.lit(0.5).alias("stint_progress_ratio"))
+        age = pl.col("tyre_age").fill_null(0.0) if "tyre_age" in df.columns else pl.lit(0.0)
+        df = df.with_columns(
+            ((age + 1.0) / _NOMINAL_STINT_LAPS).clip(0.0, 1.5).alias("stint_progress_ratio")
+        )
     else:
         df = df.with_columns(
             pl.col("stint_progress_ratio")
@@ -666,6 +631,15 @@ def _add_hard_compound_features(df: pl.DataFrame) -> pl.DataFrame:
         )
 
     return df
+
+
+def _median_so_far(column: str, group_cols: list[str]) -> pl.Expr:
+    """Median of this lap and the earlier ones; rows must already be in lap order."""
+    return (
+        pl.col(column)
+        .rolling_median(window_size=_LONGEST_RACE_LAPS, min_samples=1)
+        .over(group_cols)
+    )
 
 
 def _add_sector_momentum_features(df: pl.DataFrame, group_cols: list[str]) -> pl.DataFrame:
@@ -685,12 +659,12 @@ def _add_sector_momentum_features(df: pl.DataFrame, group_cols: list[str]) -> pl
             else:
                 df = df.with_columns(pl.col(s_raw).cast(pl.Float64, strict=False).alias(s_target))
 
-    # 2. Sector deltas from session median
+    # 2. Sector deltas from the driver's median so far
     for s in ["sector1time_s", "sector2time_s", "sector3time_s"]:
         delta_name = s.replace("sector", "s").replace("time_s", "_delta")
         if s in df.columns and group_cols:
             df = df.with_columns(
-                (pl.col(s) - pl.col(s).median().over(group_cols)).fill_null(0.0).alias(delta_name)
+                (pl.col(s) - _median_so_far(s, group_cols)).fill_null(0.0).alias(delta_name)
             )
         else:
             df = df.with_columns(pl.lit(0.0).alias(delta_name))
@@ -705,7 +679,7 @@ def _add_sector_momentum_features(df: pl.DataFrame, group_cols: list[str]) -> pl
         if sp in df.columns and group_cols:
             df = df.with_columns(pl.col(sp).cast(pl.Float64, strict=False).alias(sp))
             df = df.with_columns(
-                (pl.col(sp) - pl.col(sp).median().over(group_cols)).fill_null(0.0).alias(sp_delta)
+                (pl.col(sp) - _median_so_far(sp, group_cols)).fill_null(0.0).alias(sp_delta)
             )
         else:
             df = df.with_columns(pl.lit(0.0).alias(sp_delta))
