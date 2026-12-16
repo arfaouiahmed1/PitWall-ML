@@ -104,6 +104,7 @@ class LiveRaceRecorder:
         event_bus: EventBus | None = None,
         quantile_model: Any = None,
         ml_model: Any = None,
+        hybrid_model: Any = None,
         tyre_model: Any = None,
         pit_model: Any = None,
         inference_fn: Callable[[RaceState, RaceEvent], dict[str, Any] | None] | None = None,
@@ -140,6 +141,7 @@ class LiveRaceRecorder:
 
         self.quantile_model = quantile_model
         self.ml_model = ml_model
+        self.hybrid_model = hybrid_model
         self.tyre_model = tyre_model
         self.pit_model = pit_model
         self.inference_fn = inference_fn
@@ -362,6 +364,9 @@ class LiveRaceRecorder:
             "duration_sector_1": s1,
             "duration_sector_2": s2,
             "duration_sector_3": s3,
+            "i1_speed": _as_float(row.get("i1_speed")),
+            "i2_speed": _as_float(row.get("i2_speed")),
+            "st_speed": _as_float(row.get("st_speed")),
             "is_pit_out_lap": row.get("is_pit_out_lap"),
             "driver_number": dn,
             "date_start": date_raw,
@@ -539,15 +544,19 @@ class LiveRaceRecorder:
             return None
 
         ds = self.state.drivers[dn]
-        if self.quantile_model is None and self.ml_model is None:
+        if not (self.hybrid_model or self.quantile_model or self.ml_model):
             return None
 
         try:
             from pitwall.features.live import live_features
 
-            features = live_features([ds], self.state.session_id)
+            features = live_features([ds], self.state.session_id, self.state.total_laps)
 
-            if self.quantile_model is not None:
+            # The hybrid adds a delta to the last lap, so it needs one.
+            if self.hybrid_model is not None and ds.last_lap_s is not None:
+                qd = self.hybrid_model.predict_quantiles(features)
+                q10, q50, q90 = float(qd[0.1][0]), float(qd[0.5][0]), float(qd[0.9][0])
+            elif self.quantile_model is not None:
                 qd = self.quantile_model.predict(features)
                 q10, q50, q90 = float(qd[0.1][0]), float(qd[0.5][0]), float(qd[0.9][0])
             elif self.ml_model is not None:

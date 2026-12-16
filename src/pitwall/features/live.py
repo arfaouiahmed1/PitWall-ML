@@ -7,7 +7,7 @@ from collections.abc import Iterable
 import polars as pl
 
 from pitwall.features.pace import build_pace_features
-from pitwall.state.race_state import DriverState
+from pitwall.state.race_state import LAP_CONTEXT, DriverState
 
 _SCHEMA = {
     "session_id": pl.Utf8,
@@ -22,17 +22,21 @@ _SCHEMA = {
     "position": pl.Float64,
     "gap_ahead_s": pl.Float64,
     "gap_behind_s": pl.Float64,
+    **dict.fromkeys(LAP_CONTEXT.values(), pl.Float64),
 }
 
 
 def _lap_rows(ds: DriverState, session_id: str) -> list[dict]:
     """One row per remembered lap, assuming the history ends at the last lap seen."""
     times = ds.lap_times or [ds.last_lap_s]
+    context = ds.lap_context if len(ds.lap_context) == len(times) else [{}] * len(times)
     last_lap = ds.last_lap_no or len(times)
     rows = []
-    for back, lap_time in zip(range(len(times) - 1, -1, -1), times, strict=True):
+    backs = range(len(times) - 1, -1, -1)
+    for back, lap_time, extra in zip(backs, times, context, strict=True):
         rows.append(
             {
+                **extra,
                 "session_id": session_id,
                 "driver_number": str(ds.driver_number),
                 # Lap events carry no driver code, so the models treat the driver as unseen.
@@ -52,11 +56,11 @@ def _lap_rows(ds: DriverState, session_id: str) -> list[dict]:
 
 
 def live_features(
-    drivers: Iterable[DriverState], session_id: str, race_progress: float = 0.5
+    drivers: Iterable[DriverState], session_id: str, total_laps: int | None = None
 ) -> pl.DataFrame:
     """Return one feature row per driver, in the order given.
 
-    ``race_progress`` is passed in because the race length is unknown from lap events.
+    Without ``total_laps`` (the published race distance) race progress is taken as halfway.
     """
     drivers = list(drivers)
     rows = [row for ds in drivers for row in _lap_rows(ds, session_id)]
@@ -64,7 +68,7 @@ def live_features(
     latest = gold.group_by("driver_number", maintain_order=True).agg(pl.all().last())
     order = pl.DataFrame({"driver_number": [str(ds.driver_number) for ds in drivers]})
     return order.join(latest, on="driver_number", how="left", maintain_order="left").with_columns(
-        pl.lit(race_progress).alias("race_progress"),
+        (pl.col("lap_number") / total_laps if total_laps else pl.lit(0.5)).alias("race_progress"),
         (pl.col("tyre_age") ** 2).alias("tyre_age_sq"),
         (pl.col("tyre_age") + 1).alias("stint_lap"),
     )

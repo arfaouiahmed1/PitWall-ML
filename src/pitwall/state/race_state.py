@@ -9,6 +9,19 @@ from datetime import UTC, datetime
 from pitwall.regulations import RegulationProfile, get_era_for_season, get_regulation_profile
 from pitwall.schemas.events import RaceEvent
 
+# Payload key -> training column, for the per-lap values the pace models read.
+LAP_CONTEXT = {
+    "duration_sector_1": "duration_sector_1",
+    "duration_sector_2": "duration_sector_2",
+    "duration_sector_3": "duration_sector_3",
+    "i1_speed": "SpeedI1",
+    "i2_speed": "SpeedI2",
+    "fl_speed": "SpeedFL",
+    "st_speed": "SpeedST",
+}
+# Longer than any race, so "median so far" sees the same laps live as in training.
+LAP_HISTORY = 100
+
 
 @dataclass
 class DriverState:
@@ -23,6 +36,8 @@ class DriverState:
     tyre_age: int | None = None
     stint_no: int | None = None
     lap_times: list[float] = field(default_factory=list)
+    # One entry per item in lap_times, keyed by LAP_CONTEXT values.
+    lap_context: list[dict[str, float | None]] = field(default_factory=list)
     status: str = "running"
     # 2026 additions
     team_name: str | None = None
@@ -47,6 +62,7 @@ class RaceState:
     regulation_profile: RegulationProfile | None = None
     regulation_era: str = "unknown"
     season: int | None = None
+    total_laps: int | None = None
 
     def apply(self, event: RaceEvent) -> None:
         self.last_update = event.event_ts
@@ -90,11 +106,15 @@ class RaceState:
                     lt = float(p["lap_time_s"])
                     ds.last_lap_s = lt
                     ds.lap_times.append(lt)
-                    # keep last 20
-                    if len(ds.lap_times) > 20:
-                        ds.lap_times = ds.lap_times[-20:]
+                    ds.lap_context.append(
+                        {column: p.get(key) for key, column in LAP_CONTEXT.items()}
+                    )
+                    ds.lap_times = ds.lap_times[-LAP_HISTORY:]
+                    ds.lap_context = ds.lap_context[-LAP_HISTORY:]
                 except Exception:
                     pass
+            if p.get("total_laps"):
+                self.total_laps = int(p["total_laps"])
             if "position" in p and p["position"] is not None:
                 with contextlib.suppress(Exception):
                     ds.position = int(p["position"])

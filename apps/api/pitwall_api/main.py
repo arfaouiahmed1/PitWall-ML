@@ -37,7 +37,7 @@ from pitwall.schemas.predictions import (
     WhatIfRequest,
     WhatIfResponse,
 )
-from pitwall.state.race_state import RaceState
+from pitwall.state.race_state import DriverState, RaceState
 from pitwall.storage.parquet_writer import ParquetPartitionWriter
 from pitwall_api.broadcaster import RaceBroadcaster
 from pitwall_api.live_data import OpenF1Snapshot, OpenF1SnapshotProvider
@@ -181,6 +181,7 @@ def refresh_era_drift_cache() -> EraDriftResponse:
 # --- App state ---
 settings = ServingSettings.from_env()
 logger = logging.getLogger(__name__)
+CLIENT_LAP_TIMES = 20
 race_state = RaceState(session_id="uninitialized")
 ml_model = None
 quantile_model = None
@@ -512,7 +513,7 @@ async def get_race_state() -> dict[str, Any]:
         "session_id": race_state.session_id,
         "lap": race_state.lap,
         "track_status": race_state.track_status,
-        "drivers": {str(k): v.__dict__ for k, v in race_state.drivers.items()},
+        "drivers": {str(k): _driver_json(v) for k, v in race_state.drivers.items()},
         "event_count": race_state.event_count,
     }
 
@@ -611,7 +612,7 @@ async def start_live_capture(
                         "race_state": {
                             "lap": race_state.lap,
                             "track_status": race_state.track_status,
-                            "driver": driver.__dict__ if driver is not None else None,
+                            "driver": _driver_json(driver) if driver is not None else None,
                         },
                         "prediction": prediction,
                         "ts": datetime.now(UTC).isoformat(),
@@ -623,6 +624,7 @@ async def start_live_capture(
             state=race_state,
             quantile_model=quantile_model,
             ml_model=ml_model,
+            hybrid_model=hybrid_model,
             tyre_model=tyre_model,
             pit_model=pit_model,
             on_event=persist_live_event,
@@ -694,7 +696,9 @@ async def get_pace_predictions() -> list[dict[str, Any]]:
             active_quantile = hybrid_model if hybrid_model is not None else quantile_model
         use_circuit_routing = active_quantile is adaptive_router and adaptive_router is not None
         if active_quantile is not None:
-            batch = live_features(race_state.drivers.values(), race_state.session_id)
+            batch = live_features(
+                race_state.drivers.values(), race_state.session_id, race_state.total_laps
+            )
             if use_circuit_routing:
                 qd = active_quantile.predict_quantiles(batch, circuit=race_state.session_id)
             else:
@@ -738,7 +742,11 @@ async def get_pace_predictions() -> list[dict[str, Any]]:
         source = model_version
         try:
             if ml_model is not None and ds.last_lap_s is not None:
-                point = float(ml_model.predict(live_features([ds], race_state.session_id))[0])
+                point = float(
+                    ml_model.predict(
+                        live_features([ds], race_state.session_id, race_state.total_laps)
+                    )[0]
+                )
         except Exception:
             logger.exception("Point pace prediction failed for driver %s", dn)
         if point is None:
@@ -765,7 +773,7 @@ async def get_tyre_predictions() -> list[dict[str, Any]]:
         deg = None
         try:
             if tyre_model is not None:
-                features = live_features([ds], race_state.session_id)
+                features = live_features([ds], race_state.session_id, race_state.total_laps)
                 deg = float(tyre_model.predict(features)[0])
         except Exception:
             logger.exception("Tyre prediction failed for driver %s", dn)
@@ -794,7 +802,7 @@ async def get_pit_predictions() -> list[dict[str, Any]]:
         prob1 = None
         try:
             if pit_model is not None:
-                features = live_features([ds], race_state.session_id)
+                features = live_features([ds], race_state.session_id, race_state.total_laps)
                 prob3 = float(pit_model.predict_proba(features)[0])
                 prob1 = prob3 * 0.35  # approx next lap is ~35% of 3-lap window
         except Exception:
@@ -1720,6 +1728,13 @@ async def replay_status() -> dict[str, Any]:
 connected_clients: set[WebSocket] = set()
 
 
+def _driver_json(driver: DriverState) -> dict[str, Any]:
+    """Driver state as clients see it: the model's per-lap history stays server side."""
+    public = {k: v for k, v in driver.__dict__.items() if k != "lap_context"}
+    public["lap_times"] = driver.lap_times[-CLIENT_LAP_TIMES:]
+    return public
+
+
 def _race_snapshot(state: RaceState) -> dict[str, Any]:
     return {
         "type": "race_snapshot",
@@ -1728,7 +1743,9 @@ def _race_snapshot(state: RaceState) -> dict[str, Any]:
             "lap": state.lap,
             "track_status": state.track_status,
             "event_count": state.event_count,
-            "drivers": {str(number): driver.__dict__ for number, driver in state.drivers.items()},
+            "drivers": {
+                str(number): _driver_json(driver) for number, driver in state.drivers.items()
+            },
         },
     }
 
@@ -1739,6 +1756,7 @@ async def _produce_replay(stream: ReplayStream) -> None:
         state=stream.state,
         quantile_model=quantile_model,
         ml_model=ml_model,
+        hybrid_model=hybrid_model,
         tyre_model=tyre_model,
         pit_model=pit_model,
     )
@@ -1772,7 +1790,7 @@ async def _produce_replay(stream: ReplayStream) -> None:
                     "race_state": {
                         "lap": stream.state.lap,
                         "track_status": stream.state.track_status,
-                        "driver": driver.__dict__ if driver is not None else None,
+                        "driver": _driver_json(driver) if driver is not None else None,
                     },
                     "prediction": prediction,
                     "ts": datetime.now(UTC).isoformat(),
