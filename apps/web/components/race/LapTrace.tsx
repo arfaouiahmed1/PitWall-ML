@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LineChart } from "@/components/race/LineChart";
-import { API_URL, fetchJson } from "@/lib/api";
+import { getTrace } from "@/lib/data";
 import { lapTime, type Trace } from "@/lib/race";
 
 /** Room above the usual pace, in seconds, before a slow lap leaves the chart. */
@@ -14,7 +14,7 @@ export function LapTrace({ replayId, driver, name, lap }: { replayId: string; dr
   useEffect(() => {
     let stale = false;
     setTrace(null);
-    fetchJson<Trace>(`${API_URL}/race/trace?replay_id=${encodeURIComponent(replayId)}&driver=${driver}`).then((data) => {
+    getTrace(replayId, driver).then((data) => {
       if (!stale) setTrace(data);
     });
     return () => {

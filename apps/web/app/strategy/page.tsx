@@ -3,60 +3,52 @@
 import { useEffect, useState } from "react";
 import { LineChart } from "@/components/race/LineChart";
 import { Portrait } from "@/components/race/Portrait";
-import { API_URL, fetchJson } from "@/lib/api";
-import { postJson } from "@/lib/fetcher";
-import { defaultRace, driverName, type Session, type Tower } from "@/lib/race";
+import { DEMO, getDecisionLaps, getSessions, getTower, simulateStop } from "@/lib/data";
+import { defaultRace, driverName, type Session, type Tower, type WhatIf } from "@/lib/race";
 
-type WhatIf = {
-  baseline_position_dist: Record<string, number>;
-  re_entry_position_dist: Record<string, number>;
-  baseline_expected_position: number;
-  whatif_expected_position: number;
-  time_delta_s: number;
-  baseline_win_prob: number;
-  whatif_win_prob: number;
-  cliff_risk: number;
-  n_simulations: number;
-  gap_trajectory: { lap: number; baseline: number; whatif: number }[];
-};
-
+/** Stops compared: straight away, or after this many more laps. */
+const STOP_AFTER = [0, 4, 8];
 const COMPOUNDS = ["SOFT", "MEDIUM", "HARD"];
-const SIMULATIONS = 500;
-const START = { lap: 20, stopAfter: 4 };
+const START_LAP = 20;
+/** Finishing positions closer than this are not worth calling apart. */
+const SAME_PLACE = 0.3;
+const SETTLE_MS = 500;
+
 const percent = (p: number) => `${Math.round(p * 100)}%`;
-const field = "mt-1 w-full rounded border border-line bg-surface px-3 py-2 font-display text-lg";
+const select = "rounded border border-line bg-surface px-3 py-2 font-display text-lg text-ink";
+
+type Option = { after: number; answer: WhatIf };
 
 export default function StrategyPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [replayId, setReplayId] = useState("");
+  const [decisionLaps, setDecisionLaps] = useState<number[] | null>(null);
   const [driver, setDriver] = useState<number | null>(null);
-  const [lap, setLap] = useState(START.lap);
-  const [pitLap, setPitLap] = useState(START.lap + START.stopAfter);
+  const [lap, setLap] = useState(START_LAP);
   const [compound, setCompound] = useState("HARD");
   const [push, setPush] = useState(0);
   const [tower, setTower] = useState<Tower | null>(null);
-  const [result, setResult] = useState<WhatIf | null>(null);
-  const [status, setStatus] = useState<"idle" | "running" | "failed">("idle");
+  const [options, setOptions] = useState<Option[]>([]);
+  const [done, setDone] = useState(false);
+  const [chosen, setChosen] = useState<number | null>(null);
 
   // Read the deep link from the race page once, without useSearchParams (static export).
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
-    const atLap = Number(query.get("lap")) || START.lap;
-    setLap(atLap);
-    setPitLap(atLap + START.stopAfter);
-    setDriver(Number(query.get("driver")) || null);
-    fetchJson<Session[]>(`${API_URL}/race/sessions`).then((list) => {
-      const timed = (list ?? []).filter((s) => s.available);
-      setSessions(timed);
-      setReplayId(timed.find((s) => s.id === query.get("replay"))?.id ?? defaultRace(timed)?.id ?? "");
+    Promise.all([getSessions(), getDecisionLaps()]).then(([list, laps]) => {
+      const wanted = Number(query.get("lap")) || START_LAP;
+      setDecisionLaps(laps);
+      setLap(laps ? (laps.findLast((n) => n <= wanted) ?? laps[0]) : wanted);
+      setDriver(Number(query.get("driver")) || null);
+      setSessions(list);
+      setReplayId(list.find((s) => s.id === query.get("replay"))?.id ?? defaultRace(list)?.id ?? "");
     });
   }, []);
 
   useEffect(() => {
-    setResult(null);
     if (!replayId) return;
     let stale = false;
-    fetchJson<Tower>(`${API_URL}/race/tower?replay_id=${encodeURIComponent(replayId)}&lap=${lap}`).then((data) => {
+    getTower(replayId, lap).then((data) => {
       if (!stale) setTower(data);
     });
     return () => {
@@ -64,158 +56,168 @@ export default function StrategyPage() {
     };
   }, [replayId, lap]);
 
-  const rows = tower?.rows.filter((r) => r.running) ?? [];
+  const rows = tower?.lap === lap ? tower.rows.filter((r) => r.running) : [];
   const row = rows.find((r) => r.driver_number === driver) ?? rows[0];
-  const lastLap = tower?.total_laps ?? lap + 1;
-  const remaining = Math.max(1, lastLap - lap);
-  const stop = Math.min(Math.max(pitLap, lap + 1), lastLap);
+  const number = row?.driver_number;
+  const totalLaps = tower?.total_laps ?? 0;
 
-  const simulate = async () => {
-    if (!row) return;
-    setStatus("running");
-    const data = await postJson<WhatIf>(`${API_URL}/whatif`, {
-      replay_id: replayId,
-      driver_number: row.driver_number,
-      current_lap: lap,
-      target_pit_lap: stop,
-      target_compound: compound,
-      push_pace_delta_s: push,
-      remaining_laps: remaining,
-      simulations: SIMULATIONS,
-    });
-    setResult(data);
-    setStatus(data ? "idle" : "failed");
-  };
+  useEffect(() => {
+    setOptions([]);
+    setChosen(null);
+    setDone(false);
+    if (number == null || !totalLaps) return;
+    let stale = false;
+    const timer = setTimeout(async () => {
+      const found: Option[] = [];
+      for (const after of STOP_AFTER.filter((a) => lap + a < totalLaps)) {
+        const answer = await simulateStop({ replayId, driver: number, lap, totalLaps, after, compound, push });
+        if (stale) return;
+        if (answer) found.push({ after, answer });
+        setOptions([...found]);
+      }
+      setDone(true);
+    }, SETTLE_MS);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [replayId, number, lap, totalLaps, compound, push]);
 
-  const positions = result ? [...new Set([...Object.keys(result.baseline_position_dist), ...Object.keys(result.re_entry_position_dist)])].map(Number).sort((a, b) => a - b) : [];
-  const gaps = result ? result.gap_trajectory.flatMap((g) => [g.baseline, g.whatif]) : [];
+  const ranked = [...options].sort((a, b) => a.answer.whatif_expected_position - b.answer.whatif_expected_position || a.answer.time_delta_s - b.answer.time_delta_s);
+  const best = ranked[0];
+  const close = ranked.length > 1 && ranked[ranked.length - 1].answer.whatif_expected_position - best.answer.whatif_expected_position < SAME_PLACE;
+  const shown = options.find((o) => o.after === chosen) ?? best;
+  const name = row ? driverName(row) : "this driver";
+  const stopLap = (after: number) => lap + after + 1;
+  const gaps = shown ? shown.answer.gap_trajectory.flatMap((g) => [g.baseline, g.whatif]) : [];
 
   return (
-    <div className="grid gap-8 md:grid-cols-[18rem_minmax(0,1fr)]">
-      <form
-        className="space-y-4 text-sm text-muted"
-        onSubmit={(e) => {
-          e.preventDefault();
-          simulate();
-        }}
-      >
-        <h1 className="font-display text-2xl font-semibold text-ink">What if they pit?</h1>
-        <label className="block">
-          Race
-          <select className={`${field} text-ink`} value={replayId} onChange={(e) => setReplayId(e.target.value)}>
-            {sessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
+    <div className="max-w-3xl space-y-8">
+      <div className="flex items-center gap-4">
+        <Portrait code={row?.code ?? null} team={row?.team ?? null} size={72} />
+        <h1 className="font-display text-3xl font-semibold">When should {name} pit?</h1>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <select aria-label="Race" className={select} value={replayId} onChange={(e) => setReplayId(e.target.value)}>
+          {sessions.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Driver" className={select} value={number ?? ""} onChange={(e) => setDriver(Number(e.target.value))}>
+          {rows.map((r) => (
+            <option key={r.driver_number} value={r.driver_number}>
+              {driverName(r)}, running P{r.position}
+            </option>
+          ))}
+        </select>
+        {decisionLaps ? (
+          <select aria-label="Lap" className={select} value={lap} onChange={(e) => setLap(Number(e.target.value))}>
+            {decisionLaps.map((n) => (
+              <option key={n} value={n}>
+                after lap {n}
               </option>
             ))}
           </select>
-        </label>
-        <label className="block">
-          Driver
-          <span className="flex items-center gap-3">
-            <Portrait code={row?.code ?? null} team={row?.team ?? null} size={44} />
-            <select className={`${field} text-ink`} value={row?.driver_number ?? ""} onChange={(e) => { setDriver(Number(e.target.value)); setResult(null); }}>
-              {rows.map((r) => (
-                <option key={r.driver_number} value={r.driver_number}>
-                  P{r.position} {driverName(r)}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
-        <label className="block">
-          Decide on lap <b className="text-ink">{lap}</b>
-          <input type="range" min={2} max={Math.max(2, lastLap - 1)} value={lap} onChange={(e) => setLap(Number(e.target.value))} className="w-full" />
-        </label>
-        <label className="block">
-          Pit on lap <b className="text-ink">{stop}</b>
-          <input type="range" min={lap + 1} max={lastLap} value={stop} onChange={(e) => setPitLap(Number(e.target.value))} className="w-full" />
-        </label>
-        <label className="block">
-          New tyre
-          <select className={`${field} text-ink`} value={compound} onChange={(e) => setCompound(e.target.value)}>
-            {COMPOUNDS.map((c) => (
-              <option key={c} value={c}>
-                {c.toLowerCase()}
-              </option>
+        ) : (
+          <label className="flex min-w-56 flex-1 items-center gap-3 font-display text-lg">
+            <span className="w-28">after lap {lap}</span>
+            <input type="range" min={2} max={Math.max(2, totalLaps - 2)} value={lap} onChange={(e) => setLap(Number(e.target.value))} className="flex-1" />
+          </label>
+        )}
+      </div>
+
+      <div aria-live="polite">
+        {!done ? (
+          <p className="text-lg text-muted">Running the race a few hundred times for each option. {options.length} of {STOP_AFTER.length} done, a few seconds each.</p>
+        ) : !best ? (
+          <p className="text-lg text-danger">No answer for this lap. Try another lap, or check that the API has a model loaded.</p>
+        ) : (
+          <p className="font-display text-2xl">
+            {close ? (
+              <>The model cannot tell these stops apart: its lap times barely change as a tyre wears, so every option ends near <b>P{best.answer.whatif_expected_position.toFixed(1)}</b>.</>
+            ) : (
+              <>
+                <b className="text-forecast">Pit on lap {stopLap(best.after)}.</b> Expected finish P{best.answer.whatif_expected_position.toFixed(1)}.
+              </>
+            )}
+          </p>
+        )}
+      </div>
+
+      {options.length > 0 && (
+        <table className="w-full font-display text-lg tabular-nums">
+          <caption className="sr-only">Pit stop options compared. Choose one to see its detail.</caption>
+          <thead className="text-left text-sm text-muted">
+            <tr className="border-b border-line">
+              <th className="py-1 font-normal">Stop</th>
+              <th className="text-right font-normal">Expected finish</th>
+              <th className="text-right font-normal">Chance of winning</th>
+              <th className="text-right font-normal">Gap to leader at the flag</th>
+            </tr>
+          </thead>
+          <tbody>
+            {options.map(({ after, answer }) => (
+              <tr key={after} onClick={() => setChosen(after)} className={`cursor-pointer border-b border-line/60 ${shown?.after === after ? "bg-raised" : "hover:bg-raised/60"}`}>
+                <td className="py-2 pl-1">
+                  <button type="button" aria-pressed={shown?.after === after}>
+                    {after === 0 ? "Next lap" : `In ${after} laps`} <span className="text-muted">(lap {stopLap(after)})</span>
+                  </button>
+                </td>
+                <td className="text-right">P{answer.whatif_expected_position.toFixed(1)}</td>
+                <td className="text-right">{percent(answer.whatif_win_prob)}</td>
+                <td className="pr-1 text-right">
+                  {answer.time_delta_s > 0 ? "+" : ""}
+                  {answer.time_delta_s.toFixed(1)} s
+                </td>
+              </tr>
             ))}
-          </select>
-        </label>
-        <label className="block">
-          Pace change per lap <b className="text-ink">{push > 0 ? "+" : ""}{push.toFixed(2)} s</b> (minus is pushing)
-          <input type="range" min={-0.5} max={0.5} step={0.05} value={push} onChange={(e) => setPush(Number(e.target.value))} className="w-full" />
-        </label>
-        <button type="submit" disabled={!row || status === "running"} className="w-full rounded bg-forecast py-2.5 font-semibold text-surface disabled:opacity-60">
-          {status === "running" ? "Simulating…" : "Simulate"}
-        </button>
-        {status === "failed" && <p className="text-danger">The simulation did not run. Check the API has a model loaded, then try again.</p>}
-      </form>
+          </tbody>
+        </table>
+      )}
 
-      {result && row ? (
-        <div className="space-y-8" aria-live="polite">
-          <dl className="flex flex-wrap gap-x-12 gap-y-4">
-            <div>
-              <dt className="text-sm text-muted">Expected finish</dt>
-              <dd className="font-display text-4xl tabular-nums text-forecast">P{result.whatif_expected_position.toFixed(1)}</dd>
-              <dd className="text-sm text-muted">P{result.baseline_expected_position.toFixed(1)} without the scripted stop</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted">Gap to leader at the flag</dt>
-              <dd className={`font-display text-4xl tabular-nums ${result.time_delta_s < 0 ? "text-good" : "text-danger"}`}>
-                {result.time_delta_s > 0 ? "+" : ""}
-                {result.time_delta_s.toFixed(1)} s
-              </dd>
-              <dd className="text-sm text-muted">change from the plan</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted">Chance of winning</dt>
-              <dd className="font-display text-4xl tabular-nums">{percent(result.whatif_win_prob)}</dd>
-              <dd className="text-sm text-muted">{percent(result.baseline_win_prob)} without</dd>
-            </div>
-          </dl>
+      {shown && (
+        <section>
+          <h2 className="font-display text-lg font-semibold">Stopping on lap {stopLap(shown.after)}: gap to the leader</h2>
+          <LineChart
+            title="Average gap to the leader with this stop and without a fixed plan"
+            lastX={shown.answer.gap_trajectory.length}
+            domain={[0, Math.max(1, ...gaps)]}
+            format={(v) => `${v.toFixed(0)} s`}
+            series={[
+              { label: "no fixed plan", points: shown.answer.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.baseline })), className: "stroke-muted" },
+              { label: "this stop", points: shown.answer.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.whatif })), className: "stroke-forecast", dashed: true },
+            ]}
+          />
+          <p className="text-sm text-muted">
+            Blue dashed is this stop, grey is leaving it open. Gap changes in the table are against the grey line. Laps count from lap {lap}. Overtaking is not modelled.
+          </p>
+        </section>
+      )}
 
-          <section>
-            <h2 className="font-display text-lg font-semibold">Gap to the leader, lap by lap</h2>
-            <LineChart
-              title="Average gap to the leader with and without the scripted stop"
-              lastX={result.gap_trajectory.length}
-              domain={[0, Math.max(1, ...gaps)]}
-              format={(v) => `${v.toFixed(0)} s`}
-              series={[
-                { label: "without", points: result.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.baseline })), className: "stroke-muted" },
-                { label: "with", points: result.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.whatif })), className: "stroke-forecast", dashed: true },
-              ]}
-            />
-            <p className="text-sm text-muted">Dashed: with the stop. Laps count from lap {lap}.</p>
-          </section>
-
-          <section>
-            <h2 className="font-display text-lg font-semibold">Where {driverName(row)} finishes</h2>
-            <table className="w-full max-w-md font-display tabular-nums">
-              <thead className="text-left text-sm text-muted">
-                <tr className="border-b border-line">
-                  <th className="font-normal">Position</th>
-                  <th className="text-right font-normal">Without</th>
-                  <th className="text-right font-normal">With the stop</th>
-                </tr>
-              </thead>
-              <tbody>
-                {positions.map((p) => (
-                  <tr key={p} className="border-b border-line/60">
-                    <td>P{p}</td>
-                    <td className="text-right text-muted">{percent(result.baseline_position_dist[p] ?? 0)}</td>
-                    <td className="text-right">{percent(result.re_entry_position_dist[p] ?? 0)}</td>
-                  </tr>
+      {!DEMO && (
+        <details className="text-sm text-muted">
+          <summary className="cursor-pointer">More options</summary>
+          <div className="mt-3 flex flex-wrap items-end gap-6">
+            <label>
+              New tyre
+              <select className={`${select} mt-1 block`} value={compound} onChange={(e) => setCompound(e.target.value)}>
+                {COMPOUNDS.map((c) => (
+                  <option key={c} value={c}>
+                    {c.toLowerCase()}
+                  </option>
                 ))}
-              </tbody>
-            </table>
-            <p className="mt-3 text-sm text-muted">
-              {result.n_simulations} simulated races, without overtaking. Tyre cliff risk {percent(result.cliff_risk)} is a rule of thumb, not a model output.
-            </p>
-          </section>
-        </div>
-      ) : (
-        <p className="self-center text-muted">Choose a stop on the left to see how it changes the finish.</p>
+              </select>
+            </label>
+            <label>
+              Pace change per lap: {push > 0 ? "+" : ""}
+              {push.toFixed(2)} s (minus is pushing harder)
+              <input type="range" min={-0.5} max={0.5} step={0.05} value={push} onChange={(e) => setPush(Number(e.target.value))} className="block w-64" />
+            </label>
+          </div>
+        </details>
       )}
     </div>
   );

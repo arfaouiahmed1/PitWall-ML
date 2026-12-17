@@ -1,6 +1,7 @@
 {
   "hybrid_mae_s": 0.6522225032703799,
   "persistence_mae_s": 0.6768497088791847,
+  "hybrid_median_abs_s": 0.205204301622409,
   "hybrid_coverage_80_raw": 0.7580058224163028,
   "n_test_laps": 2748,
   "coverage_80_calibrated": 0.8771217712177122,

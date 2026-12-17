@@ -9,11 +9,12 @@ export default function AccuracyPage() {
   return (
     <div className="max-w-3xl space-y-10">
       <section>
-        <h1 className="font-display text-3xl font-semibold">
-          {gain.toFixed(1)}% better than repeating the last lap
-        </h1>
+        <h1 className="font-display text-3xl font-semibold">Can you trust the forecast?</h1>
+        <p className="mt-3 text-lg">
+          On a typical lap it misses by {results.hybrid_median_abs_s.toFixed(1)} s. It is {gain.toFixed(1)}% better than guessing &ldquo;same as the last lap&rdquo;, so trust it a little more than that, and no further.
+        </p>
         <p className="mt-3 text-muted">
-          Average miss on the next lap over {results.n_test_laps.toLocaleString("en")} laps from races the model never saw: {seconds(results.hybrid_mae_s)}, against {seconds(results.persistence_mae_s)}. On a typical lap the two tie; the gain comes from the unusual ones. The 80% range held {(results.coverage_80_calibrated * 100).toFixed(1)}% of the time with the calibrated quantile model and {(results.hybrid_coverage_80_raw * 100).toFixed(1)}% with the model used here.
+          Tested on {results.n_test_laps.toLocaleString("en")} laps from races it never saw. Average miss {seconds(results.hybrid_mae_s)}, against {seconds(results.persistence_mae_s)} for the same-as-last-lap guess. Its &ldquo;8 times in 10&rdquo; range held {(results.hybrid_coverage_80_raw * 100).toFixed(0)}% of the time, so it is slightly too narrow.
         </p>
       </section>
 

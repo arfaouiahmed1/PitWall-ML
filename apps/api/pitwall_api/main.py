@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import polars as pl
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -689,20 +690,19 @@ async def live_capture_status() -> LiveStatusResponse:
         )
 
 
-# Reading a recording takes a moment, so each one is checked once.
-_timed_laps: dict[str, bool] = {}
-
-
-async def _has_timed_laps(replay: ReplaySession) -> bool:
-    if replay.id not in _timed_laps:
-        source = ParquetReplaySource(ReplayConfig(bronze_path=replay.path, speed="MAX"))
-        found = False
-        async for event in source.events():
-            if event.payload.get("lap_time_s") is not None:
-                found = True
-                break
-        _timed_laps[replay.id] = found
-    return _timed_laps[replay.id]
+def _has_timed_laps(replay: ReplaySession) -> bool:
+    """Whether a recording's lap tables hold any lap time, without loading the race."""
+    path = Path(replay.path)
+    tables = [path] if path.is_file() else list(path.rglob("laps.parquet"))
+    if not tables:
+        return True  # an event log: only reading it would tell
+    for table in tables:
+        columns = pl.scan_parquet(table)
+        if "lap_time_s" in columns.collect_schema() and not (
+            columns.filter(pl.col("lap_time_s").is_not_null()).head(1).collect().is_empty()
+        ):
+            return True
+    return False
 
 
 @app.get("/race/sessions")
@@ -714,7 +714,7 @@ async def get_replay_sessions() -> list[dict[str, Any]]:
             "event": replay.event,
             "session_type": replay.session_type,
             "label": replay.label,
-            "available": await _has_timed_laps(replay),
+            "available": _has_timed_laps(replay),
         }
         for replay in replay_sessions.values()
     ]

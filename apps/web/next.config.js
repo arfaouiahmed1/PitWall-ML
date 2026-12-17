@@ -29,6 +29,8 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_GIT_SHA: process.env.GITHUB_SHA?.slice(0, 7) ?? "",
     NEXT_PUBLIC_BASE_PATH: basePath,
+    // A static build with no API to call shows the saved race instead.
+    NEXT_PUBLIC_DEMO: isExport && !process.env.NEXT_PUBLIC_API_URL ? "true" : "",
   },
   // In server mode (local dev / Vercel), proxy /api/* to the FastAPI backend so
   // client-side fetches stay same-origin and avoid CORS entirely.

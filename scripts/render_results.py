@@ -105,7 +105,12 @@ def render() -> str:
 def web_results() -> str:
     """The figures the Accuracy page shows, so the site never carries typed numbers."""
     report, train = _load("report.json"), _load("metrics.json")
-    keys = ("hybrid_mae_s", "persistence_mae_s", "hybrid_coverage_80_raw")
+    keys = (
+        "hybrid_mae_s",
+        "persistence_mae_s",
+        "hybrid_median_abs_s",
+        "hybrid_coverage_80_raw",
+    )
     data = {key: report["metrics"][key] for key in keys} | {
         "n_test_laps": report["n_test_laps"],
         "coverage_80_calibrated": train["coverage_80_calibrated"],
@@ -136,7 +141,11 @@ def main() -> int:
     if args.check:
         stale = [
             p.name
-            for p, new in ((readme_path, new_readme), (results_md, new_results), (web_path, new_web))
+            for p, new in (
+                (readme_path, new_readme),
+                (results_md, new_results),
+                (web_path, new_web),
+            )
             if not p.exists() or p.read_text(encoding="utf-8") != new
         ]
         if stale:

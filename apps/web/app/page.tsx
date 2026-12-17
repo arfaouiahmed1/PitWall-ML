@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { DriverPanel } from "@/components/race/DriverPanel";
 import { LapTrace } from "@/components/race/LapTrace";
 import { TimingTower } from "@/components/race/TimingTower";
-import { API_URL, fetchJson } from "@/lib/api";
+import { DEMO, getSessions, getTower } from "@/lib/data";
 import { defaultRace, driverName, type Session, type Tower } from "@/lib/race";
 
 const START_LAP = 20;
@@ -20,8 +20,7 @@ export default function RacePage() {
   const [selected, setSelected] = useState<number | null>(null);
 
   useEffect(() => {
-    fetchJson<Session[]>(`${API_URL}/race/sessions`).then((list) => {
-      const timed = (list ?? []).filter((s) => s.available);
+    getSessions().then((timed) => {
       setSessions(timed);
       setReplayId(defaultRace(timed)?.id ?? "");
     });
@@ -30,7 +29,7 @@ export default function RacePage() {
   useEffect(() => {
     if (!replayId) return;
     let stale = false;
-    fetchJson<Tower>(`${API_URL}/race/tower?replay_id=${encodeURIComponent(replayId)}&lap=${lap}`).then((data) => {
+    getTower(replayId, lap).then((data) => {
       if (stale) return;
       setTower(data);
       setFailed(!data);
@@ -50,7 +49,7 @@ export default function RacePage() {
   }, [running, lap]);
 
   if (sessions?.length === 0) {
-    return <p className="text-muted">No recorded races. Start the API and check that data/bronze exists.</p>;
+    return <p className="text-muted">No recorded races to show. Start the API, then reload.</p>;
   }
   const empty = tower?.rows.every((r) => r.last_lap_s == null) ?? false;
   const row = tower?.rows.find((r) => r.driver_number === selected) ?? tower?.rows[0];
@@ -58,7 +57,13 @@ export default function RacePage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <h1 className="sr-only">Race</h1>
+        <div className="w-full">
+          <h1 className="font-display text-3xl font-semibold">How fast will each driver&rsquo;s next lap be?</h1>
+          <p className="mt-1 text-muted">
+            A recorded race, replayed lap by lap. <span className="text-forecast">Blue is what the model expected.</span> Pick a driver to check it against what happened.
+            {DEMO && " This hosted copy holds one race."}
+          </p>
+        </div>
         <select
           aria-label="Race"
           value={replayId}
