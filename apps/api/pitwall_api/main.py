@@ -689,6 +689,22 @@ async def live_capture_status() -> LiveStatusResponse:
         )
 
 
+# Reading a recording takes a moment, so each one is checked once.
+_timed_laps: dict[str, bool] = {}
+
+
+async def _has_timed_laps(replay: ReplaySession) -> bool:
+    if replay.id not in _timed_laps:
+        source = ParquetReplaySource(ReplayConfig(bronze_path=replay.path, speed="MAX"))
+        found = False
+        async for event in source.events():
+            if event.payload.get("lap_time_s") is not None:
+                found = True
+                break
+        _timed_laps[replay.id] = found
+    return _timed_laps[replay.id]
+
+
 @app.get("/race/sessions")
 async def get_replay_sessions() -> list[dict[str, Any]]:
     return [
@@ -698,7 +714,7 @@ async def get_replay_sessions() -> list[dict[str, Any]]:
             "event": replay.event,
             "session_type": replay.session_type,
             "label": replay.label,
-            "available": True,
+            "available": await _has_timed_laps(replay),
         }
         for replay in replay_sessions.values()
     ]
