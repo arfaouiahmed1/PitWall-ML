@@ -20,6 +20,14 @@ export type Tower = {
   rows: TowerRow[];
 };
 
+export type Trace = {
+  total_laps: number | null;
+  held_out: boolean;
+  laps: ({ lap: number; actual: number | null } & Partial<Quantiles>)[];
+  mean_miss_s: number | null;
+  repeat_last_miss_s: number | null;
+};
+
 export type Session = { id: string; season: number | null; session_type: string; label: string; available: boolean };
 
 export const driverName = (row: { code: string | null; driver_number: number }) => row.code ?? `#${row.driver_number}`;

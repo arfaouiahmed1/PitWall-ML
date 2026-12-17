@@ -1,0 +1,27 @@
+{
+  "hybrid_mae_s": 0.6522225032703799,
+  "persistence_mae_s": 0.6768497088791847,
+  "hybrid_coverage_80_raw": 0.7580058224163028,
+  "n_test_laps": 2748,
+  "coverage_80_calibrated": 0.8771217712177122,
+  "races": [
+    {
+      "name": "Las Vegas 2025",
+      "n": 743,
+      "persistence_mae_s": 0.7213647375504711,
+      "hybrid_mae_s": 0.7212232116248571
+    },
+    {
+      "name": "Qatar 2025",
+      "n": 923,
+      "persistence_mae_s": 0.8808645720476705,
+      "hybrid_mae_s": 0.8383265305375776
+    },
+    {
+      "name": "Abu Dhabi 2025",
+      "n": 1082,
+      "persistence_mae_s": 0.4722467652495377,
+      "hybrid_mae_s": 0.44608429303470526
+    }
+  ]
+}

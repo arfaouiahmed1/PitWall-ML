@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { DriverPanel } from "@/components/race/DriverPanel";
+import { LapTrace } from "@/components/race/LapTrace";
 import { TimingTower } from "@/components/race/TimingTower";
 import { API_URL, fetchJson } from "@/lib/api";
-import { defaultRace, type Session, type Tower } from "@/lib/race";
+import { defaultRace, driverName, type Session, type Tower } from "@/lib/race";
 
 const START_LAP = 20;
 const PLAY_INTERVAL_MS = 1500;
@@ -86,6 +87,8 @@ export default function RacePage() {
 
       {tower && tower.track_status !== "GREEN" && <p className="text-caution">Track status: {tower.track_status.toLowerCase()}</p>}
       {(failed || empty) && <p className="text-muted">No timed laps at lap {lap} in this recording. Pick another lap or race.</p>}
+
+      {tower && row && !failed && !empty && <LapTrace replayId={replayId} driver={row.driver_number} name={driverName(row)} lap={tower.lap} />}
 
       {tower && row && !failed && !empty && (
         <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_16rem]">

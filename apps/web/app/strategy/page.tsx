@@ -1,319 +1,222 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { DRIVER_FALLBACK, useDrivers } from "@/lib/drivers";
-import { API_URL } from "@/lib/api";
+
+import { useEffect, useState } from "react";
+import { LineChart } from "@/components/race/LineChart";
+import { Portrait } from "@/components/race/Portrait";
+import { API_URL, fetchJson } from "@/lib/api";
 import { postJson } from "@/lib/fetcher";
-import type { Compound, GapTrajectoryPoint, WhatIfRequest } from "@/lib/types";
-import { isCompound, normalizeGapTrajectory } from "@/lib/types";
-import { DataBadge } from "@/components/DataBadge";
-const COMPOUNDS: { value: Compound; label: string; color: string }[] = [
-  { value: "SOFT", label: "S • Soft", color: "#ef4444" },
-  { value: "MEDIUM", label: "M • Medium", color: "#eab308" },
-  { value: "HARD", label: "H • Hard", color: "#e2e8f0" },
-];
-// Sim defaults + histogram geometry (units in comments).
-const SIMS_DEFAULT = 1000; // Monte Carlo samples
-const HIST_BINS = 10; // histogram bins
-const HIST_MIN = -15; // s, histogram lower edge
-const HIST_BIN_W = 4; // s, histogram bin width
-const DEFAULT_DRIVER = 4; // driver number fallback
-const DEFAULT_PIT_LAP = 24; // laps
-const LAP_MIN = 1; // laps
-const LAP_MAX = 66; // laps
-const DRIVER_MIN = 1; // driver number
-const DRIVER_MAX = 99; // driver number
-// Wear / push / re-entry / cliff coefficients (seconds unless noted).
-const WEAR_HARD_BONUS_S = 0.8;
-const WEAR_SOFT_BONUS_S = -0.4;
-const PUSH_GAIN = 3; // push seconds multiplied
-const PIT_LAP_DRIFT_S_PER_LAP = 0.08;
-/** Push slider label (flattens the push ternary). */
-function pushLabel(push: number): string {
-  if (push > 0) return `+${push.toFixed(2)}s push`;
-  if (push < 0) return `${push.toFixed(2)}s conserve`;
-  return "balanced";
-}
-/** De-duplicate driver options by number, preserving first-seen order. */
-function dedupeDriversByNumber<T extends { num: number }>(list: T[]): T[] {
-  const seen = new Set<number>();
-  return list.filter((item) => {
-    if (seen.has(item.num)) return false;
-    seen.add(item.num);
-    return true;
-  });
-}
-type WhatIfResult = {
-  baseline_position_dist: Record<number, number>;
-  re_entry_position_dist: Record<number, number>;
+import { defaultRace, driverName, type Session, type Tower } from "@/lib/race";
+
+type WhatIf = {
+  baseline_position_dist: Record<string, number>;
+  re_entry_position_dist: Record<string, number>;
+  baseline_expected_position: number;
   whatif_expected_position: number;
   time_delta_s: number;
   baseline_win_prob: number;
   whatif_win_prob: number;
   cliff_risk: number;
   n_simulations: number;
-  gap_trajectory: GapTrajectoryPoint[];
-};
-type Result = {
-  baseline: number[];
-  whatif: number[];
-  reentryPos: number;
-  delta: number;
-  winBaseline: number;
-  winWhatIf: number;
-  cliff: number;
-  runs: number;
-  gapTrajectory: GapTrajectoryPoint[];
+  gap_trajectory: { lap: number; baseline: number; whatif: number }[];
 };
 
-// URL-synced scenario state (?driver=&pitLap=&compound=) so refresh and
-// deep-links restore the scenario. Parsed lazily from window.location (no
-// useSearchParams, keeping static export safe); validated with fallbacks.
-function readStrategyParams(): { driver: number; pitLap: number; compound: Compound } {
-  const out = { driver: DEFAULT_DRIVER, pitLap: DEFAULT_PIT_LAP, compound: "HARD" as Compound };
-  if (typeof window === "undefined") return out;
-  const query = new URLSearchParams(window.location.search);
-  const rawDriver = (query.get("driver") ?? "").toUpperCase();
-  const driverNum = Number(rawDriver);
-  if (Number.isFinite(driverNum) && driverNum >= DRIVER_MIN && driverNum <= DRIVER_MAX) out.driver = Math.floor(driverNum);
-  else if (/^[A-Z]{3}$/.test(rawDriver)) {
-    const hit = Object.entries(DRIVER_FALLBACK).find(([, info]) => info.code === rawDriver);
-    if (hit) out.driver = Number(hit[0]);
-  }
-  const pitLap = Number(query.get("pitLap"));
-  if (Number.isFinite(pitLap) && pitLap >= LAP_MIN && pitLap <= LAP_MAX) out.pitLap = Math.floor(pitLap);
-  const rawCompound = (query.get("compound") ?? "").toUpperCase();
-  if (isCompound(rawCompound)) out.compound = rawCompound;
-  return out;
-}
+const COMPOUNDS = ["SOFT", "MEDIUM", "HARD"];
+const SIMULATIONS = 500;
+const START = { lap: 20, stopAfter: 4 };
+const percent = (p: number) => `${Math.round(p * 100)}%`;
+const field = "mt-1 w-full rounded border border-line bg-surface px-3 py-2 font-display text-lg";
 
 export default function StrategyPage() {
-  const drivers = useDrivers();
-  const [driver, setDriver] = useState(() => readStrategyParams().driver);
-  const [targetLap, setTargetLap] = useState(() => readStrategyParams().pitLap);
-  const [compound, setCompound] = useState<Compound>(() => readStrategyParams().compound);
-  const [sessions, setSessions] = useState<{ id: string; label: string }[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
   const [replayId, setReplayId] = useState("");
+  const [driver, setDriver] = useState<number | null>(null);
+  const [lap, setLap] = useState(START.lap);
+  const [pitLap, setPitLap] = useState(START.lap + START.stopAfter);
+  const [compound, setCompound] = useState("HARD");
   const [push, setPush] = useState(0);
-  const [currentLap, setCurrentLap] = useState(20);
-  const [remainingLaps] = useState(30);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
+  const [tower, setTower] = useState<Tower | null>(null);
+  const [result, setResult] = useState<WhatIf | null>(null);
+  const [status, setStatus] = useState<"idle" | "running" | "failed">("idle");
 
-  // Keep the URL in sync so refresh/deep-link restores the scenario.
+  // Read the deep link from the race page once, without useSearchParams (static export).
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const q = new URLSearchParams(window.location.search);
-    q.set("driver", String(driver));
-    q.set("pitLap", String(targetLap));
-    q.set("compound", compound);
-    window.history.replaceState(null, "", `${window.location.pathname}?${q.toString()}`);
-  }, [driver, targetLap, compound]);
-
-  useEffect(() => {
-    fetch(`${API_URL.replace(/\/$/, "")}/race/sessions`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then((list: { id: string; label: string }[]) => {
-        setSessions(list);
-        setReplayId(list[0]?.id ?? "");
-      })
-      .catch(() => setSessions([]));
+    const query = new URLSearchParams(window.location.search);
+    const atLap = Number(query.get("lap")) || START.lap;
+    setLap(atLap);
+    setPitLap(atLap + START.stopAfter);
+    setDriver(Number(query.get("driver")) || null);
+    fetchJson<Session[]>(`${API_URL}/race/sessions`).then((list) => {
+      const timed = (list ?? []).filter((s) => s.available);
+      setSessions(timed);
+      setReplayId(timed.find((s) => s.id === query.get("replay"))?.id ?? defaultRace(timed)?.id ?? "");
+    });
   }, []);
 
-  const driverOptions = useMemo(() => {
-    const list = Object.entries({ ...DRIVER_FALLBACK, ...drivers }).map(([num, info]) => ({ num: Number(num), info }));
-    return dedupeDriversByNumber(list).slice(0, 20);
-  }, [drivers]);
+  useEffect(() => {
+    setResult(null);
+    if (!replayId) return;
+    let stale = false;
+    fetchJson<Tower>(`${API_URL}/race/tower?replay_id=${encodeURIComponent(replayId)}&lap=${lap}`).then((data) => {
+      if (!stale) setTower(data);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [replayId, lap]);
 
-  const runWhatIfSimulation = async () => {
-    setLoading(true);
-    setError(null);
-    const req: WhatIfRequest = {
-      driver_number: driver,
-      target_pit_lap: targetLap,
+  const rows = tower?.rows.filter((r) => r.running) ?? [];
+  const row = rows.find((r) => r.driver_number === driver) ?? rows[0];
+  const lastLap = tower?.total_laps ?? lap + 1;
+  const remaining = Math.max(1, lastLap - lap);
+  const stop = Math.min(Math.max(pitLap, lap + 1), lastLap);
+
+  const simulate = async () => {
+    if (!row) return;
+    setStatus("running");
+    const data = await postJson<WhatIf>(`${API_URL}/whatif`, {
+      replay_id: replayId,
+      driver_number: row.driver_number,
+      current_lap: lap,
+      target_pit_lap: stop,
       target_compound: compound,
       push_pace_delta_s: push,
-      remaining_laps: remainingLaps,
-      current_lap: currentLap,
-      simulations: SIMS_DEFAULT,
-      replay_id: replayId || null,
-    };
-    // POST /whatif via the shared fetcher (15s timeout, no retries for POST).
-    const whatifJson = await postJson<WhatIfResult>(`${API_URL.replace(/\/$/, "")}/whatif`, req);
-    if (!whatifJson) {
-      setError("No simulation: the API needs a loaded model and a timed lap for this driver in the chosen race.");
-      setResult(null);
-    } else {
-      const positions = (dist: Record<number, number>) => Array.from({ length: 20 }, (_, i) => dist[i + 1] ?? 0);
-      setResult({
-        baseline: positions(whatifJson.baseline_position_dist),
-        whatif: positions(whatifJson.re_entry_position_dist),
-        reentryPos: Number(whatifJson.whatif_expected_position.toFixed(1)),
-        delta: whatifJson.time_delta_s,
-        winBaseline: whatifJson.baseline_win_prob,
-        winWhatIf: whatifJson.whatif_win_prob,
-        cliff: whatifJson.cliff_risk,
-        runs: whatifJson.n_simulations,
-        gapTrajectory: normalizeGapTrajectory(whatifJson.gap_trajectory),
-      });
-    }
-    setLoading(false);
+      remaining_laps: remaining,
+      simulations: SIMULATIONS,
+    });
+    setResult(data);
+    setStatus(data ? "idle" : "failed");
   };
 
-  const maxGap = result ? Math.max(1, ...result.gapTrajectory.flatMap((p) => [p.baseline, p.whatif])) : 1;
-  const maxP = result ? Math.max(...result.baseline, ...result.whatif) : 0.2;
+  const positions = result ? [...new Set([...Object.keys(result.baseline_position_dist), ...Object.keys(result.re_entry_position_dist)])].map(Number).sort((a, b) => a - b) : [];
+  const gaps = result ? result.gap_trajectory.flatMap((g) => [g.baseline, g.whatif]) : [];
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-xl bg-pitwall-card border border-pitwall-border p-6">
-        <h1 className="text-xl font-black tracking-tight">STRATEGY SANDBOX • WHAT-IF SIMULATOR</h1>
-        <p className="text-xs text-pitwall-muted mt-1">Experiment with pit windows, compounds and push/management trade-offs. Monte Carlo engine samples q10/q50/q90 lap times and pit hazard.</p>
-      </div>
-
-      <div className="grid grid-cols-12 gap-6">
-        <div className="col-span-12 lg:col-span-5 rounded-xl bg-pitwall-card border border-pitwall-border p-5 space-y-5">
-          <div>
-            <label htmlFor="race" className="text-[11px] tracking-widest text-pitwall-muted font-bold">RACE</label>
-            <select id="race" value={replayId} onChange={(e) => setReplayId(e.target.value)} className="mt-2 w-full bg-pitwall-bg border border-pitwall-border rounded-lg px-3 py-2.5 text-sm font-mono">
-              <option value="">Current live capture</option>
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>{s.label}</option>
+    <div className="grid gap-8 md:grid-cols-[18rem_minmax(0,1fr)]">
+      <form
+        className="space-y-4 text-sm text-muted"
+        onSubmit={(e) => {
+          e.preventDefault();
+          simulate();
+        }}
+      >
+        <h1 className="font-display text-2xl font-semibold text-ink">What if they pit?</h1>
+        <label className="block">
+          Race
+          <select className={`${field} text-ink`} value={replayId} onChange={(e) => setReplayId(e.target.value)}>
+            {sessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          Driver
+          <span className="flex items-center gap-3">
+            <Portrait code={row?.code ?? null} team={row?.team ?? null} size={44} />
+            <select className={`${field} text-ink`} value={row?.driver_number ?? ""} onChange={(e) => { setDriver(Number(e.target.value)); setResult(null); }}>
+              {rows.map((r) => (
+                <option key={r.driver_number} value={r.driver_number}>
+                  P{r.position} {driverName(r)}
+                </option>
               ))}
             </select>
-          </div>
+          </span>
+        </label>
+        <label className="block">
+          Decide on lap <b className="text-ink">{lap}</b>
+          <input type="range" min={2} max={Math.max(2, lastLap - 1)} value={lap} onChange={(e) => setLap(Number(e.target.value))} className="w-full" />
+        </label>
+        <label className="block">
+          Pit on lap <b className="text-ink">{stop}</b>
+          <input type="range" min={lap + 1} max={lastLap} value={stop} onChange={(e) => setPitLap(Number(e.target.value))} className="w-full" />
+        </label>
+        <label className="block">
+          New tyre
+          <select className={`${field} text-ink`} value={compound} onChange={(e) => setCompound(e.target.value)}>
+            {COMPOUNDS.map((c) => (
+              <option key={c} value={c}>
+                {c.toLowerCase()}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          Pace change per lap <b className="text-ink">{push > 0 ? "+" : ""}{push.toFixed(2)} s</b> (minus is pushing)
+          <input type="range" min={-0.5} max={0.5} step={0.05} value={push} onChange={(e) => setPush(Number(e.target.value))} className="w-full" />
+        </label>
+        <button type="submit" disabled={!row || status === "running"} className="w-full rounded bg-forecast py-2.5 font-semibold text-surface disabled:opacity-60">
+          {status === "running" ? "Simulating…" : "Simulate"}
+        </button>
+        {status === "failed" && <p className="text-danger">The simulation did not run. Check the API has a model loaded, then try again.</p>}
+      </form>
 
-          <div>
-            <label className="text-[11px] tracking-widest text-pitwall-muted font-bold">DRIVER</label>
-            <select value={driver} onChange={(e) => setDriver(Number(e.target.value))} className="mt-2 w-full bg-pitwall-bg border border-pitwall-border rounded-lg px-3 py-2.5 text-sm font-mono">
-              {driverOptions.map((d) => (
-                <option key={d.num} value={d.num}>{d.info.code} • {d.info.name} #{d.num} • {d.info.team}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
+      {result && row ? (
+        <div className="space-y-8" aria-live="polite">
+          <dl className="flex flex-wrap gap-x-12 gap-y-4">
             <div>
-              <label className="text-[11px] tracking-widest text-pitwall-muted font-bold">CURRENT LAP</label>
-              <input type="range" min={5} max={50} value={currentLap} onChange={(e) => setCurrentLap(Number(e.target.value))} className="mt-2 w-full accent-pitwall-accent" />
-              <div className="text-xs font-mono mt-1">lap {currentLap}</div>
+              <dt className="text-sm text-muted">Expected finish</dt>
+              <dd className="font-display text-4xl tabular-nums text-forecast">P{result.whatif_expected_position.toFixed(1)}</dd>
+              <dd className="text-sm text-muted">P{result.baseline_expected_position.toFixed(1)} without the scripted stop</dd>
             </div>
             <div>
-              <label className="text-[11px] tracking-widest text-pitwall-muted font-bold">TARGET PIT LAP</label>
-              <input type="range" min={currentLap + 1} max={58} value={targetLap} onChange={(e) => setTargetLap(Number(e.target.value))} className="mt-2 w-full accent-pitwall-cyan" />
-              <div className="text-xs font-mono mt-1">{targetLap} • in {targetLap - currentLap} laps</div>
+              <dt className="text-sm text-muted">Gap to leader at the flag</dt>
+              <dd className={`font-display text-4xl tabular-nums ${result.time_delta_s < 0 ? "text-good" : "text-danger"}`}>
+                {result.time_delta_s > 0 ? "+" : ""}
+                {result.time_delta_s.toFixed(1)} s
+              </dd>
+              <dd className="text-sm text-muted">change from the plan</dd>
             </div>
-          </div>
-
-          <div>
-            <label className="text-[11px] tracking-widest text-pitwall-muted font-bold">TARGET COMPOUND</label>
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              {COMPOUNDS.map((c) => (
-                <button
-                  key={c.value}
-                  onClick={() => setCompound(c.value)}
-                  className={`px-3 py-2.5 rounded-lg border text-xs font-black transition ${compound === c.value ? "text-white border-transparent shadow-[0_0_12px_rgba(255,255,255,0.15)]" : "bg-pitwall-bg text-pitwall-muted border-pitwall-border hover:text-white"}`}
-                  style={compound === c.value ? { background: c.color, color: c.color === "#e2e8f0" ? "#0f172a" : "#fff" } : undefined}
-                >
-                  {c.label}
-                </button>
-              ))}
+            <div>
+              <dt className="text-sm text-muted">Chance of winning</dt>
+              <dd className="font-display text-4xl tabular-nums">{percent(result.whatif_win_prob)}</dd>
+              <dd className="text-sm text-muted">{percent(result.baseline_win_prob)} without</dd>
             </div>
-          </div>
+          </dl>
 
-          <div>
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] tracking-widest text-pitwall-muted font-bold">PUSH / MANAGEMENT • {pushLabel(push)}</label>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-pitwall-border text-pitwall-muted border border-pitwall-edge font-mono">-0.5 … +0.5 s</span>
-            </div>
-            <input type="range" min={-0.5} max={0.5} step={0.05} value={push} onChange={(e) => setPush(Number(e.target.value))} className="mt-2 w-full accent-pitwall-papaya" />
-            <div className="flex justify-between text-[10px] text-pitwall-muted font-mono mt-1"><span>CONSERVE tyre</span><span>BALANCED</span><span>PUSH pace</span></div>
-            <div className="text-[11px] text-pitwall-muted mt-2">Trade-off: faster lap burns tyre life (wear + graining risk) and fuel.</div>
-          </div>
+          <section>
+            <h2 className="font-display text-lg font-semibold">Gap to the leader, lap by lap</h2>
+            <LineChart
+              title="Average gap to the leader with and without the scripted stop"
+              lastX={result.gap_trajectory.length}
+              domain={[0, Math.max(1, ...gaps)]}
+              format={(v) => `${v.toFixed(0)} s`}
+              series={[
+                { label: "without", points: result.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.baseline })), className: "stroke-muted" },
+                { label: "with", points: result.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.whatif })), className: "stroke-forecast", dashed: true },
+              ]}
+            />
+            <p className="text-sm text-muted">Dashed: with the stop. Laps count from lap {lap}.</p>
+          </section>
 
-          <button
-            onClick={runWhatIfSimulation}
-            disabled={loading}
-            className="w-full py-3 rounded-xl bg-pitwall-accent hover:bg-pitwall-ember disabled:opacity-60 text-white font-black tracking-wide text-sm shadow-[0_0_18px_rgba(255,24,1,0.35)] transition"
-          >
-            {loading ? "SIMULATING…" : "SIMULATE STRATEGY → POST /whatif"}
-          </button>
-          {error && <div className="text-xs text-pitwall-amberlight bg-pitwall-amber/10 border border-pitwall-amber/20 rounded-lg px-3 py-2">{error}</div>}
-          <div className="text-[11px] text-pitwall-muted">Runs on the trained models through <code className="bg-pitwall-bg border border-pitwall-border px-1 rounded">POST /whatif</code>.</div>
+          <section>
+            <h2 className="font-display text-lg font-semibold">Where {driverName(row)} finishes</h2>
+            <table className="w-full max-w-md font-display tabular-nums">
+              <thead className="text-left text-sm text-muted">
+                <tr className="border-b border-line">
+                  <th className="font-normal">Position</th>
+                  <th className="text-right font-normal">Without</th>
+                  <th className="text-right font-normal">With the stop</th>
+                </tr>
+              </thead>
+              <tbody>
+                {positions.map((p) => (
+                  <tr key={p} className="border-b border-line/60">
+                    <td>P{p}</td>
+                    <td className="text-right text-muted">{percent(result.baseline_position_dist[p] ?? 0)}</td>
+                    <td className="text-right">{percent(result.re_entry_position_dist[p] ?? 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-3 text-sm text-muted">
+              {result.n_simulations} simulated races, without overtaking. Tyre cliff risk {percent(result.cliff_risk)} is a rule of thumb, not a model output.
+            </p>
+          </section>
         </div>
-
-        <div className="col-span-12 lg:col-span-7 space-y-4">
-          {!result ? (
-            <div className="rounded-xl bg-pitwall-card border border-pitwall-border p-12 text-center">
-              <div className="text-sm font-black tracking-widest text-pitwall-muted">NO SIMULATION YET</div>
-              <div className="text-xs text-pitwall-muted mt-2">Configure a scenario on the left and hit simulate.</div>
-              <div className="mt-6 inline-flex items-center gap-2 text-xs px-3 py-2 rounded-full bg-pitwall-bg border border-pitwall-border text-pitwall-muted font-mono">lap-time quantiles + pit hazard</div>
-            </div>
-          ) : (
-            <>
-              <div className="rounded-xl bg-pitwall-card border border-pitwall-border p-5">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-black text-xs tracking-widest">MONTE CARLO COMPARISON : FINISHING DISTRIBUTION</h3>
-                  <span className="flex items-center gap-2"><span className="text-[10px] px-2 py-1 rounded-full bg-pitwall-border text-pitwall-muted border border-pitwall-edge font-mono">{result.runs} runs • Δ {(result.delta > 0 ? "+" : "") + result.delta.toFixed(2)}s</span><DataBadge variant="LIVE" detail="POST /whatif" /></span>
-                </div>
-                <div className="mt-4 space-y-2">
-                  {result.baseline.map((_, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <span className="w-10 text-[10px] font-mono text-pitwall-muted">P{String(i + 1).padStart(2, "0")}</span>
-                      <div className="flex-1 flex gap-1 h-3">
-                        <div className="rounded bg-pitwall-edge h-full" style={{ width: `${(result.baseline[i] / maxP) * 46}%`, minWidth: result.baseline[i] ? 2 : 0 }} title={`baseline ${(result.baseline[i]*100).toFixed(1)}%`} />
-                        <div className="rounded h-full" style={{ width: `${(result.whatif[i] / maxP) * 46}%`, minWidth: result.whatif[i] ? 2 : 0, background: "#ff1801" }} title={`what-if ${(result.whatif[i]*100).toFixed(1)}%`} />
-                      </div>
-                      <span className="w-20 text-right text-[10px] font-mono text-pitwall-muted">{(result.baseline[i]*100).toFixed(1)}% → {(result.whatif[i]*100).toFixed(1)}%</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-3 flex items-center gap-3 text-[10px]">
-                  <span className="flex items-center gap-1.5"><span className="w-3 h-1.5 rounded bg-pitwall-edge" /> Baseline</span>
-                  <span className="flex items-center gap-1.5"><span className="w-3 h-1.5 rounded bg-pitwall-accent" /> What-If</span>
-                  <span className="ml-auto font-mono text-pitwall-muted">Win P baseline {(result.winBaseline*100).toFixed(1)}% → what-if {(result.winWhatIf*100).toFixed(1)}% • Δ {((result.winWhatIf-result.winBaseline)*100).toFixed(1)}pp</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-xl bg-pitwall-card border border-pitwall-border p-4">
-                  <div className="text-[11px] tracking-widest text-pitwall-muted font-bold">EXPECTED FINISH</div>
-                  <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-3xl font-black font-mono">P{result.reentryPos}</span>
-                    <span className="text-xs text-pitwall-muted">mean over runs • pit lap {targetLap}</span>
-                  </div>
-                  <div className="mt-3 h-2 rounded-full bg-pitwall-bg border border-pitwall-border overflow-hidden relative">
-                    <div className="absolute top-0 bottom-0 w-0.5 bg-white/30" style={{ left: `${(result.reentryPos/20)*100}%` }} />
-                    <div className="h-full bg-gradient-to-r from-pitwall-green via-pitwall-yellow to-pitwall-danger" />
-                  </div>
-                  <div className="mt-2 text-[10px] text-pitwall-muted font-mono">1 ← front • back → 20</div>
-                  <div className="mt-3 text-xs">Cliff risk (rule of thumb) <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${result.cliff>0.35?"bg-pitwall-danger/15 text-pitwall-danger border-pitwall-danger/20":result.cliff>0.2?"bg-pitwall-yellow/15 text-pitwall-yellow border-pitwall-yellow/20":"bg-pitwall-green/12 text-pitwall-green border-pitwall-green/20"}`}>{(result.cliff*100).toFixed(0)}% • {result.cliff>0.35?"GRAINING":result.cliff>0.2?"ELEVATED":"MANAGEABLE"}</span></div>
-                </div>
-                <div className="rounded-xl bg-pitwall-card border border-pitwall-border p-4">
-                  <div className="text-[11px] tracking-widest text-pitwall-muted font-bold">GAP TO LEADER AT THE FLAG</div>
-                  <div className={`mt-2 text-2xl font-black font-mono ${result.delta < 0 ? "text-pitwall-green" : "text-pitwall-danger"}`}>{result.delta > 0 ? "+" : ""}{result.delta.toFixed(2)}s <span className="text-xs font-normal text-pitwall-muted">vs baseline</span></div>
-                  <div className="text-xs mt-1 text-pitwall-muted">{result.delta < -0.8 ? "What-if is faster : undercut opportunity." : result.delta > 0.8 ? "What-if loses time : hold position." : "Marginal : tyre strategy decides."}</div>
-                </div>
-              </div>
-
-              <div className="rounded-xl bg-pitwall-card border border-pitwall-border p-4">
-                <div className="text-[11px] tracking-widest text-pitwall-muted font-bold">GAP TRAJECTORY • BASELINE vs WHAT-IF</div>
-                <div className="mt-3 bg-pitwall-bg rounded-lg border border-pitwall-border p-3">
-                  <svg viewBox="0 0 520 110" className="w-full h-[110px]" role="img" aria-label="Gap trajectory chart: baseline versus what-if gap to the leader in seconds by lap">
-                    <line x1={40} y1={95} x2={500} y2={95} stroke="#1e293b" strokeDasharray="4 4" />
-                    <text x={4} y={12} fontSize={8} fill="#8b9bb4">gap s</text>
-                    {/* baseline */}
-                    <polyline fill="none" stroke="#475569" strokeWidth={2} points={result.gapTrajectory.map((p,i)=> `${40 + (i/(result.gapTrajectory.length-1))*460},${95 - (p.baseline / maxGap) * 85}`).join(" ")} />
-                    {/* what-if */}
-                    <polyline fill="none" stroke="#ff1801" strokeWidth={2.2} points={result.gapTrajectory.map((p,i)=> `${40 + (i/(result.gapTrajectory.length-1))*460},${95 - (p.whatif / maxGap) * 85}`).join(" ")} />
-                    {result.gapTrajectory.map((p,i)=> i%2===0 && <text key={i} x={40 + (i/(result.gapTrajectory.length-1))*460 -6} y={104} fontSize={7} fill="#8b9bb4">L{p.lap}</text>)}
-                  </svg>
-                </div>
-                <div className="mt-2 flex items-center gap-3 text-[10px]"><span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-pitwall-steel" /> Baseline</span><span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-pitwall-accent" /> What-If</span><span className="ml-auto text-pitwall-muted font-mono">gap ahead (s) • divergence = strategy effect</span></div>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+      ) : (
+        <p className="self-center text-muted">Choose a stop on the left to see how it changes the finish.</p>
+      )}
     </div>
   );
 }

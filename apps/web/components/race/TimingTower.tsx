@@ -1,4 +1,5 @@
 import { Compound } from "@/components/race/Compound";
+import { Portrait } from "@/components/race/Portrait";
 import { driverName, lapTime, spread, type TowerRow } from "@/lib/race";
 
 function gap(row: TowerRow): string {
@@ -30,7 +31,8 @@ export function TimingTower({ rows, selected, onSelect }: { rows: TowerRow[]; se
           >
             <td className="py-1.5 pl-1 text-muted">{row.position ?? "—"}</td>
             <td>
-              <button type="button" aria-pressed={selected === row.driver_number} className="font-semibold">
+              <button type="button" aria-pressed={selected === row.driver_number} className="inline-flex items-center gap-2 align-middle font-semibold">
+                <Portrait code={row.code} team={row.team} size={28} />
                 {driverName(row)}
               </button>
               <span className="ml-2 hidden text-sm text-muted lg:inline">{row.team}</span>

@@ -1,12 +1,18 @@
 import Link from "next/link";
+import { Portrait } from "@/components/race/Portrait";
 import { driverName, lapTime, type TowerRow } from "@/lib/race";
 
 export function DriverPanel({ row, replayId, lap }: { row: TowerRow; replayId: string; lap: number }) {
   const forecast = row.forecast;
   return (
     <aside aria-label="Selected driver" className="border-line md:border-l md:pl-6">
-      <h2 className="font-display text-2xl font-semibold">{driverName(row)}</h2>
-      <p className="text-sm text-muted">{row.team}</p>
+      <div className="flex items-center gap-3">
+        <Portrait code={row.code} team={row.team} size={64} />
+        <div>
+          <h2 className="font-display text-2xl font-semibold">{driverName(row)}</h2>
+          <p className="text-sm text-muted">{row.team}</p>
+        </div>
+      </div>
       {forecast ? (
         <dl className="mt-5 space-y-5">
           <div>
