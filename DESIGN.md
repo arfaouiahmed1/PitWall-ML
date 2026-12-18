@@ -22,6 +22,6 @@ IBM Plex Sans for text. Barlow Semi Condensed (`font-display`) for headings, nam
 
 One header (Race, Strategy, Accuracy), `max-w-6xl`, content left aligned. Tables and dividers instead of cards. Sentence case, no uppercase labels.
 
-## Honesty
+## Missing and uncertain values
 
 A missing value shows a dash or says why. A forecast carries its 80% range. A race the model trained on says so.

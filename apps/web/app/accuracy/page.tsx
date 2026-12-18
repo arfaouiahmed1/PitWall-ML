@@ -52,7 +52,7 @@ export default function AccuracyPage() {
       </section>
 
       <section>
-        <h2 className="font-display text-xl font-semibold">What these numbers do not show</h2>
+        <h2 className="font-display text-xl font-semibold">Limits</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
           <li>Three races from one season; another set could rank the models differently.</li>
           <li>The gain is real but small.</li>

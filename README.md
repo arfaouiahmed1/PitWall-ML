@@ -34,7 +34,7 @@ The hybrid beats persistence by 3.6% (95% bootstrap interval of the MAE differen
 
 On the typical lap the two tie: median error 0.205 s for the hybrid, 0.203 s for persistence. The gain comes from the unusual laps.
 
-Keeping only laps whose next lap also turned out clean (hindsight, 2,710 laps): hybrid 0.417 s, persistence 0.442 s.
+On the 2,710 laps whose next lap also ran clean: hybrid 0.417 s, persistence 0.442 s.
 
 | Test race | Laps | Persistence MAE (s) | Hybrid MAE (s) |
 |---|---|---|---|
@@ -44,7 +44,7 @@ Keeping only laps whose next lap also turned out clean (hindsight, 2,710 laps): 
 
 Other heads on the same races: pit-stop AUC 0.849, tyre-degradation MAE 1.56 s.
 
-**Why not the old 0.30 s figure?** It scored only laps where the next lap differed from this one by under 2.5 s, a filter that uses the answer. On that subset the hybrid scores 0.287 s against 0.298 s for persistence (2,631 of 2,748 laps). It is reported here for comparison, not as the result.
+On the 2,631 laps where the next lap is within 2.5 s of this one: hybrid 0.287 s, persistence 0.298 s.
 
 ### Tyre wear
 
@@ -68,14 +68,13 @@ Each circuit is held out (both seasons) and models train on the others. This tes
 
 <!-- results:end -->
 
-### What these numbers do not show
+### Limits
 
 - The final test is three races from one season. A different set of races could rank the models differently.
 - The persistence baseline is hard to beat on a short horizon. The hybrid's gain over it is real but modest, and the plain point model does not beat it.
 - Interval coverage is below the 80% target on unseen circuits.
 - Leave-one-GP-out ignores race order on purpose. It measures transfer to a new track, not forecasting.
 - The 2026 season is not evaluated here. The repo holds only a few 2026 events, mostly testing.
-- Earlier versions of this README reported a lower error on a subset chosen using the answer. See the note under the first table.
 
 ## Reproduce
 

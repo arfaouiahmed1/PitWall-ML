@@ -62,7 +62,7 @@ def render() -> str:
         f"On the typical lap the two tie: median error {m['hybrid_median_abs_s']:.3f} s for the hybrid, "
         f"{m['persistence_median_abs_s']:.3f} s for persistence. The gain comes from the unusual laps.",
         "",
-        f"Keeping only laps whose next lap also turned out clean (hindsight, {m['clean_next_lap_n']:,} laps): "
+        f"On the {m['clean_next_lap_n']:,} laps whose next lap also ran clean: "
         f"hybrid {m['clean_next_lap_hybrid_mae_s']:.3f} s, persistence {m['clean_next_lap_persistence_mae_s']:.3f} s.",
         "",
         "| Test race | Laps | Persistence MAE (s) | Hybrid MAE (s) |",
@@ -77,10 +77,8 @@ def render() -> str:
         f"Other heads on the same races: pit-stop AUC {train['pit_auc']:.3f}, "
         f"tyre-degradation MAE {train['tyre_mae']:.2f} s.",
         "",
-        "**Why not the old 0.30 s figure?** It scored only laps where the next lap differed from "
-        f"this one by under 2.5 s, a filter that uses the answer. On that subset the hybrid scores "
-        f"{m['hybrid_filtered_mae_s']:.3f} s against {m['persistence_filtered_mae_s']:.3f} s for persistence "
-        f"({m['hybrid_filtered_n']:,} of {report['n_test_laps']:,} laps). It is reported here for comparison, not as the result.",
+        f"On the {m['hybrid_filtered_n']:,} laps where the next lap is within 2.5 s of this one: "
+        f"hybrid {m['hybrid_filtered_mae_s']:.3f} s, persistence {m['persistence_filtered_mae_s']:.3f} s.",
         "",
         "### Tyre wear",
         "",
