@@ -1,10 +1,12 @@
 # PitWall ML
 
-Next-lap time forecasting for Formula 1 races, with 80% intervals, served by a FastAPI backend and a Next.js dashboard that replays past races.
+Forecasts a Formula 1 driver's next lap time with an 80% range, and compares pit-stop timings. It is 3.6% more accurate than guessing "same as the last lap" on races it never saw, and the repo is built so that number can be checked: every figure below comes from `python scripts/reproduce.py`.
 
 [![CI](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/ci.yml/badge.svg)](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/ci.yml)
 
-Demo: https://arfaouiahmed1.github.io/PitWall-ML/
+Demo (one saved race, no server behind it): https://arfaouiahmed1.github.io/PitWall-ML/
+
+![Timing tower and lap trace for the 2025 Abu Dhabi Grand Prix](docs/img/race.jpg)
 
 ## What it predicts
 
@@ -97,9 +99,11 @@ docker compose --profile monitoring up --build   # API, Prometheus, Grafana
 
 ```
 GET  /health                  service status + model version
-GET  /predictions/pace        q10/q50/q90 lap forecasts for all drivers
-GET  /predictions/pit         pit hazard probabilities (1-lap, 3-lap)
-POST /whatif                  strategy scenario — returns position dist + time delta
+GET  /race/sessions            recorded races that hold lap times
+GET  /race/tower              running order at one lap, with forecasts and pit risk
+GET  /race/trace              one driver's laps beside the forecast made a lap earlier
+POST /simulate                finishing odds from the current race
+POST /whatif                  one scripted pit stop against the usual plan
 GET  /monitoring/drift        feature drift metrics
 ws   /ws/race?speed=5x        live race event stream
 ```
@@ -109,7 +113,7 @@ ws   /ws/race?speed=5x        live race event stream
 ```bash
 curl -X POST http://localhost:8000/whatif \
   -H "Content-Type: application/json" \
-  -d '{"driver_number": 4, "target_pit_lap": 24, "target_compound": "HARD", "push_pace_delta_s": -0.2, "remaining_laps": 30, "current_lap": 20}'
+  -d '{"replay_id": "season-2025-event-abu-dhabi-grand-prix-session-r", "driver_number": 4, "current_lap": 20, "target_pit_lap": 24, "remaining_laps": 38}'
 ```
 
 ## Layout
@@ -117,7 +121,7 @@ curl -X POST http://localhost:8000/whatif \
 ```
 src/pitwall/     features, models, evaluation, monitoring, simulation
 apps/api         FastAPI service
-apps/web         Next.js dashboard
+apps/web         Next.js site: Race, Strategy, Accuracy
 pipelines/       train.py, evaluate.py, benchmark_gp_generality.py
 scripts/         reproduce.py, render_results.py, compare_results.py
 configs/         base.yaml, evaluation.yaml, season_schedule.json

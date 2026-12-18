@@ -20,7 +20,7 @@ Nothing is built or pushed by hand.
 
 - Free web services sleep after idle time and need about a minute to wake. The health poll waits for that, and the demo's first request will too.
 - The host pulls the image on request (the hook), so the running container always matches a published digest. Rolling back means pushing a new patch tag, or redeploying an older digest from the Render dashboard.
-- `infra/render.yaml` is the other route: Render builds from source. It does not work with this image hook.
+- A promotion changes the champion but not the published numbers or the hosted demo. After one, run `python scripts/reproduce.py` and `python scripts/export_demo.py`, and commit the result.
 - The image bundles `artifacts/champion`. Promote a new champion through the retrain workflow before tagging if the served model should change.
 - A self-hosted alternative is the same image with `docker compose` and a pull-based updater such as Watchtower. It is free and needs a machine that stays on.
 
