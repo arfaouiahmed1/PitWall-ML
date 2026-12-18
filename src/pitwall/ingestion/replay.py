@@ -329,6 +329,9 @@ class ParquetReplaySource:
             payload = {
                 "lap_number": lap_number,
                 "lap_time_s": self._float(row.get("lap_time_s")),
+                "session_time_s": self._seconds(row.get("Time")),
+                "driver_code": row.get("driver_id"),
+                "recorded_session": row.get("session_id"),
                 "compound": row.get("compound"),
                 "tyre_age": self._int(row.get("tyre_age")),
                 "position": self._int(row.get("position")),

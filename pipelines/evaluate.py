@@ -2,8 +2,7 @@
 
 Every README figure comes from the JSON this script writes. The test set is every
 valid-target lap of the final test races: no filtering on the label's size.
-The old hybrid headline filtered on |next - current| < 2.5 s, which is also reported
-(`hybrid_filtered_*`) so the difference stays visible.
+Also reported (`hybrid_filtered_*`): the laps whose next lap is within 2.5 s of this one.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from pitwall.features.pace import build_pace_features
 from pitwall.models.pace.hybrid_model import HybridPaceModel
 from pitwall.models.pace.lightgbm_model import PaceLightGBM
 
-FILTER_S = 2.5  # the old hybrid headline kept only laps with |next - current| below this
+FILTER_S = 2.5  # secondary figure: laps with |next - current| below this
 BOOTSTRAP_DRAWS = 2000
 
 

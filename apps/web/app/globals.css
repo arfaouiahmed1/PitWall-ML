@@ -1,204 +1,61 @@
-/* Shape lock: outer cards rounded-xl, inner stat cells rounded-lg, pills/badges/bars rounded-full. */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
+/* Colours are RGB channels so Tailwind opacity modifiers work. See DESIGN.md. */
+:root {
+  color-scheme: light dark;
+  --bg: 251 252 253;
+  --surface: 255 255 255;
+  --raised: 238 242 245;
+  --ink: 20 32 43;
+  --muted: 90 107 122;
+  --line: 217 224 230;
+  --forecast: 31 111 235;
+  --good: 26 127 75;
+  --caution: 150 100 0;
+  --danger: 200 40 30;
+  --soft: 222 52 40;
+  --medium: 196 145 0;
+  --hard: 20 32 43;
+  --inter: 30 140 70;
+  --wet: 31 90 200;
+}
+
+@media (prefers-color-scheme: dark) {
   :root {
-    color-scheme: dark;
-
-    --background: 222 47% 6%;
-    --foreground: 214 32% 91%;
-
-    --card: 222 47% 11%;
-    --card-foreground: 214 32% 91%;
-
-    --popover: 222 47% 11%;
-    --popover-foreground: 214 32% 91%;
-
-    --primary: 217 91% 60%;
-    --primary-foreground: 222 47% 6%;
-
-    --secondary: 217 33% 17%;
-    --secondary-foreground: 214 32% 91%;
-
-    --muted: 217 33% 17%;
-    --muted-foreground: 217 23% 63%;
-
-    --accent: 217 33% 17%;
-    --accent-foreground: 214 32% 91%;
-
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 217 91% 60%;
-    --radius: 0.5rem;
-
-    --pit-bg: #080c14;
-    --pit-card: #0f172a;
-    --pit-border: #1e293b;
-    --pit-accent: #ff1801;
-    --pit-cyan: #00d2be;
-    --pit-blue: #3671c6;
-    --pit-papaya: #ff8000;
-    --pit-ferrari: #e8002d;
-    --pit-green: #22c55e;
-    --pit-yellow: #eab308;
+    --bg: 23 24 26;
+    --surface: 30 31 34;
+    --raised: 38 40 43;
+    --ink: 242 242 240;
+    --muted: 166 167 169;
+    --line: 52 54 58;
+    --forecast: 110 168 255;
+    --good: 80 200 130;
+    --caution: 240 190 60;
+    --danger: 255 110 100;
+    --soft: 255 68 56;
+    --medium: 255 209 46;
+    --hard: 242 242 240;
+    --inter: 80 200 110;
+    --wet: 90 150 255;
   }
-
-  .dark {
-    --background: 222 47% 6%;
-    --foreground: 214 32% 91%;
-    --card: 222 47% 11%;
-    --card-foreground: 214 32% 91%;
-    --popover: 222 47% 11%;
-    --popover-foreground: 214 32% 91%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 222 47% 6%;
-    --secondary: 217 33% 17%;
-    --secondary-foreground: 214 32% 91%;
-    --muted: 217 33% 17%;
-    --muted-foreground: 217 23% 63%;
-    --accent: 217 33% 17%;
-    --accent-foreground: 214 32% 91%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 217 91% 60%;
-  }
-
-  * {
-    @apply border-border;
-  }
-
-  body {
-    @apply bg-background text-foreground;
-  }
-}
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: #1e293b #080c14;
-}
-
-*::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-*::-webkit-scrollbar-track {
-  background: #080c14;
-}
-*::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 999px;
-}
-*::-webkit-scrollbar-thumb:hover {
-  background: #334155;
-}
-
-html {
-  background: var(--pit-bg);
 }
 
 body {
-  background: var(--pit-bg);
-  color: #e2e8f0;
-  font-family: var(--font-geist-sans), Inter, system-ui, -apple-system, sans-serif;
+  background: rgb(var(--bg));
+  color: rgb(var(--ink));
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
-.mono {
-  font-family: var(--font-geist-mono), "JetBrains Mono", ui-monospace, monospace;
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-.card {
-  background: var(--pit-card);
-  border: 1px solid var(--pit-border);
-  border-radius: 12px;
-}
-
-.accent-bar {
-  background: linear-gradient(90deg, #ff1801 0%, #ff6b35 100%);
-  height: 3px;
-}
-
-/* Flag banner animations */
-@keyframes flag-breathe {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.7;
-  }
-}
-@keyframes flag-flash {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-@keyframes sc-marquee {
-  0% {
-    background-position: 0 0;
-  }
-  100% {
-    background-position: 40px 0;
-  }
-}
-
-.flag-green {
-  animation: flag-breathe 2.2s ease-in-out infinite;
-  box-shadow: 0 0 18px rgba(34, 197, 94, 0.35);
-}
-.flag-yellow {
-  animation: flag-flash 0.9s ease-in-out infinite;
-  box-shadow: 0 0 18px rgba(234, 179, 8, 0.45);
-}
-.flag-sc {
-  background-image: repeating-linear-gradient(90deg, rgba(251, 191, 36, 0.18) 0 20px, transparent 20px 40px);
-  animation: sc-marquee 0.8s linear infinite;
-  box-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
-}
-.flag-vsc {
-  animation: flag-breathe 1.4s ease-in-out infinite;
-  box-shadow: 0 0 18px rgba(234, 179, 8, 0.25);
-}
-.flag-red {
-  animation: flag-flash 0.45s ease-in-out infinite;
-  box-shadow: 0 0 20px rgba(239, 68, 68, 0.6);
-}
-
-/* Latency pulse */
-@keyframes latency-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(1.15);
-    opacity: 0.85;
-  }
-}
-.latency-dot {
-  animation: latency-pulse 1.6s ease-in-out infinite;
-}
-
-/* Keyboard focus visibility (a11y) */
 :focus-visible {
-  outline: 2px solid #00d2be;
+  outline: 2px solid rgb(var(--forecast));
   outline-offset: 2px;
-  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -1,14 +1,16 @@
 # PitWall ML
 
-Next-lap time forecasting for Formula 1 races, with 80% intervals, served by a FastAPI backend and a Next.js dashboard that replays past races.
+Forecasts a Formula 1 driver's next lap time with an 80% range, and compares pit-stop timings. It is 3.6% more accurate than guessing "same as the last lap" on races it never saw, and the repo is built so that number can be checked: every figure below comes from `python scripts/reproduce.py`.
 
 [![CI](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/ci.yml/badge.svg)](https://github.com/arfaouiahmed1/PitWall-ML/actions/workflows/ci.yml)
 
-Demo: https://arfaouiahmed1.github.io/PitWall-ML/
+Demo (one saved race, no server behind it): https://arfaouiahmed1.github.io/PitWall-ML/
+
+![Timing tower and lap trace for the 2025 Abu Dhabi Grand Prix](docs/img/race.jpg)
 
 ## What it predicts
 
-Given the laps so far, the model predicts the time of the driver's next clean lap. It adds a physics term (fuel burn, tyre wear by compound) to a LightGBM model of the residual, and wraps the result in quantile intervals. Separate heads predict pit stops and tyre life. A Monte Carlo simulator compares pit strategies.
+Given the laps so far, the model predicts the time of the driver's next clean lap. It adds a physics term (fuel burn, tyre wear by compound) to a LightGBM model of the residual, and wraps the result in quantile intervals. Separate heads predict pit stops and tyre life. A Monte Carlo simulator compares pit stops, using tyre wear measured from past races.
 
 The data is 48 Grand Prix races from the 2024 and 2025 seasons, tracked in `data/bronze`.
 
@@ -32,7 +34,7 @@ The hybrid beats persistence by 3.6% (95% bootstrap interval of the MAE differen
 
 On the typical lap the two tie: median error 0.205 s for the hybrid, 0.203 s for persistence. The gain comes from the unusual laps.
 
-Keeping only laps whose next lap also turned out clean (hindsight, 2,710 laps): hybrid 0.417 s, persistence 0.442 s.
+On the 2,710 laps whose next lap also ran clean: hybrid 0.417 s, persistence 0.442 s.
 
 | Test race | Laps | Persistence MAE (s) | Hybrid MAE (s) |
 |---|---|---|---|
@@ -42,7 +44,11 @@ Keeping only laps whose next lap also turned out clean (hindsight, 2,710 laps): 
 
 Other heads on the same races: pit-stop AUC 0.849, tyre-degradation MAE 1.56 s.
 
-**Why not the old 0.30 s figure?** It scored only laps where the next lap differed from this one by under 2.5 s, a filter that uses the answer. On that subset the hybrid scores 0.287 s against 0.298 s for persistence (2,631 of 2,748 laps). It is reported here for comparison, not as the result.
+On the 2,631 laps where the next lap is within 2.5 s of this one: hybrid 0.287 s, persistence 0.298 s.
+
+### Tyre wear
+
+Fitted per race with driver and lap effects, median over training races: soft 0.078, medium 0.057, hard 0.042 s per lap of tyre age. Forecasting a lap 10 laps ahead in the same stint on the test races (1,465 pairs): 0.572 s with wear, 0.646 s with the per-lap trend alone, 0.607 s assuming no change. The strategy simulator uses these.
 
 ### Unseen circuit: leave-one-Grand-Prix-out
 
@@ -62,14 +68,13 @@ Each circuit is held out (both seasons) and models train on the others. This tes
 
 <!-- results:end -->
 
-### What these numbers do not show
+### Limits
 
 - The final test is three races from one season. A different set of races could rank the models differently.
 - The persistence baseline is hard to beat on a short horizon. The hybrid's gain over it is real but modest, and the plain point model does not beat it.
 - Interval coverage is below the 80% target on unseen circuits.
 - Leave-one-GP-out ignores race order on purpose. It measures transfer to a new track, not forecasting.
 - The 2026 season is not evaluated here. The repo holds only a few 2026 events, mostly testing.
-- Earlier versions of this README reported a lower error on a subset chosen using the answer. See the note under the first table.
 
 ## Reproduce
 
@@ -93,9 +98,11 @@ docker compose --profile monitoring up --build   # API, Prometheus, Grafana
 
 ```
 GET  /health                  service status + model version
-GET  /predictions/pace        q10/q50/q90 lap forecasts for all drivers
-GET  /predictions/pit         pit hazard probabilities (1-lap, 3-lap)
-POST /whatif                  strategy scenario — returns position dist + time delta
+GET  /race/sessions            recorded races that hold lap times
+GET  /race/tower              running order at one lap, with forecasts and pit risk
+GET  /race/trace              one driver's laps beside the forecast made a lap earlier
+POST /simulate                finishing odds from the current race
+POST /whatif                  one scripted pit stop against the usual plan
 GET  /monitoring/drift        feature drift metrics
 ws   /ws/race?speed=5x        live race event stream
 ```
@@ -105,7 +112,7 @@ ws   /ws/race?speed=5x        live race event stream
 ```bash
 curl -X POST http://localhost:8000/whatif \
   -H "Content-Type: application/json" \
-  -d '{"driver_number": 4, "target_pit_lap": 24, "target_compound": "HARD", "push_pace_delta_s": -0.2, "remaining_laps": 30, "current_lap": 20}'
+  -d '{"replay_id": "season-2025-event-abu-dhabi-grand-prix-session-r", "driver_number": 4, "current_lap": 20, "target_pit_lap": 24, "remaining_laps": 38}'
 ```
 
 ## Layout
@@ -113,7 +120,7 @@ curl -X POST http://localhost:8000/whatif \
 ```
 src/pitwall/     features, models, evaluation, monitoring, simulation
 apps/api         FastAPI service
-apps/web         Next.js dashboard
+apps/web         Next.js site: Race, Strategy, Accuracy
 pipelines/       train.py, evaluate.py, benchmark_gp_generality.py
 scripts/         reproduce.py, render_results.py, compare_results.py
 configs/         base.yaml, evaluation.yaml, season_schedule.json

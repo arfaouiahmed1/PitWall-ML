@@ -140,12 +140,11 @@ class WhatIfResponse(BaseModel):
         default=None, description="Alias of re_entry_position_dist for backwards compat"
     )
     time_delta_s: float = Field(
-        description="Net race time delta vs baseline plan (seconds, negative = faster)"
+        description="Driver race time against the usual plan (seconds, negative = faster)"
     )
     win_prob_delta: float = Field(
         description="Win probability delta (what-if P(win) - baseline P(win))"
     )
-    cliff_risk: float = Field(ge=0, le=1, description="Tire degradation cliff risk index 0..1")
     gap_trajectory: list[GapTrajectoryPoint] = Field(default_factory=list)
 
     # Extended diagnostics

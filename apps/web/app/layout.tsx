@@ -1,18 +1,11 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { Geist, JetBrains_Mono } from "next/font/google";
+import { Barlow_Semi_Condensed, IBM_Plex_Sans } from "next/font/google";
 import SiteHeader from "@/components/SiteHeader";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = JetBrains_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const body = IBM_Plex_Sans({ variable: "--font-body", subsets: ["latin"], weight: ["400", "500", "600"] });
+const display = Barlow_Semi_Condensed({ variable: "--font-display", subsets: ["latin"], weight: ["400", "500", "600"] });
 
 export const metadata: Metadata = {
   title: "PitWall ML",
@@ -26,7 +19,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en">
       <head>
         {process.env.NODE_ENV === "development" && (
           <Script
@@ -44,13 +37,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           />
         )}
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} min-h-screen antialiased bg-pitwall-bg text-slate-200`}>
+      <body className={`${body.variable} ${display.variable} min-h-screen font-sans`}>
         <SiteHeader />
-        <main className="max-w-[1400px] mx-auto px-6 py-6">{children}</main>
-        <footer className="border-t border-pitwall-border mt-12 py-6 text-center text-xs text-pitwall-muted">
-          PitWall ML • FastF1 • Polars • LightGBM • FastAPI • Next.js
-          {process.env.NEXT_PUBLIC_GIT_SHA ? ` • ${process.env.NEXT_PUBLIC_GIT_SHA}` : ""}
-        </footer>
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">{children}</main>
       </body>
     </html>
   );
