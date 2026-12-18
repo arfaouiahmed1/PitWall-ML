@@ -34,6 +34,8 @@ def render() -> str:
         _load("benchmark_generality.json"),
     )
     m = report["metrics"]
+    wear = _load("degradation.json")
+    check = wear["held_out_check"]
     races = ", ".join(_race(s) for s in report["split"]["test"])
     gain = 1 - m["hybrid_mae_s"] / m["persistence_mae_s"]
     lo, hi = m["hybrid_minus_persistence_mae_95ci_s"]
@@ -80,6 +82,16 @@ def render() -> str:
         f"{m['hybrid_filtered_mae_s']:.3f} s against {m['persistence_filtered_mae_s']:.3f} s for persistence "
         f"({m['hybrid_filtered_n']:,} of {report['n_test_laps']:,} laps). It is reported here for comparison, not as the result.",
         "",
+        "### Tyre wear",
+        "",
+        "Fitted per race with driver and lap effects, median over training races: "
+        + ", ".join(f"{c.lower()} {v['wear_s_per_lap']:.3f}" for c, v in wear["compounds"].items())
+        + " s per lap of tyre age. Forecasting a lap "
+        f"{check['horizon_laps']} laps ahead in the same stint on the test races "
+        f"({check['n_pairs']:,} pairs): {check['mae_with_wear_s']:.3f} s with wear, "
+        f"{check['mae_lap_trend_only_s']:.3f} s with the per-lap trend alone, "
+        f"{check['mae_same_as_now_s']:.3f} s assuming no change. The strategy simulator uses these.",
+        "",
         "### Unseen circuit: leave-one-Grand-Prix-out",
         "",
         "Each circuit is held out (both seasons) and models train on the others. This tests "
@@ -111,7 +123,10 @@ def web_results() -> str:
         "hybrid_median_abs_s",
         "hybrid_coverage_80_raw",
     )
+    wear = _load("degradation.json")
     data = {key: report["metrics"][key] for key in keys} | {
+        "tyre_wear": {c: v["wear_s_per_lap"] for c, v in wear["compounds"].items()},
+        "wear_check": wear["held_out_check"],
         "n_test_laps": report["n_test_laps"],
         "coverage_80_calibrated": train["coverage_80_calibrated"],
         "races": [{"name": _race(sid), **r} for sid, r in report["per_test_race"].items()],

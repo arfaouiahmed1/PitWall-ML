@@ -8,7 +8,7 @@ Demo: https://arfaouiahmed1.github.io/PitWall-ML/
 
 ## What it predicts
 
-Given the laps so far, the model predicts the time of the driver's next clean lap. It adds a physics term (fuel burn, tyre wear by compound) to a LightGBM model of the residual, and wraps the result in quantile intervals. Separate heads predict pit stops and tyre life. A Monte Carlo simulator compares pit strategies.
+Given the laps so far, the model predicts the time of the driver's next clean lap. It adds a physics term (fuel burn, tyre wear by compound) to a LightGBM model of the residual, and wraps the result in quantile intervals. Separate heads predict pit stops and tyre life. A Monte Carlo simulator compares pit stops, using tyre wear measured from past races.
 
 The data is 48 Grand Prix races from the 2024 and 2025 seasons, tracked in `data/bronze`.
 
@@ -43,6 +43,10 @@ Keeping only laps whose next lap also turned out clean (hindsight, 2,710 laps): 
 Other heads on the same races: pit-stop AUC 0.849, tyre-degradation MAE 1.56 s.
 
 **Why not the old 0.30 s figure?** It scored only laps where the next lap differed from this one by under 2.5 s, a filter that uses the answer. On that subset the hybrid scores 0.287 s against 0.298 s for persistence (2,631 of 2,748 laps). It is reported here for comparison, not as the result.
+
+### Tyre wear
+
+Fitted per race with driver and lap effects, median over training races: soft 0.078, medium 0.057, hard 0.042 s per lap of tyre age. Forecasting a lap 10 laps ahead in the same stint on the test races (1,465 pairs): 0.572 s with wear, 0.646 s with the per-lap trend alone, 0.607 s assuming no change. The strategy simulator uses these.
 
 ### Unseen circuit: leave-one-Grand-Prix-out
 

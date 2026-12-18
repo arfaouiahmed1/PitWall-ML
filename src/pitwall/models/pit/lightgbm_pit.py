@@ -126,11 +126,11 @@ class PitHazardLightGBM:
             raise RuntimeError("Pit model not fitted")
         X = self._prepare_X(df)
         # LGBMClassifier predict_proba returns (n,2)
-        proba = self.model.predict_proba(X)
-        # prob of class 1
-        if proba.ndim == 2 and proba.shape[1] == 2:
-            return proba[:, 1]
-        return proba
+        weighted = self.model.predict_proba(X)[:, 1]
+        # Pit laps are up-weighted in training, which inflates the odds by that
+        # weight; dividing it out again gives a probability that can be read as one.
+        weight = self.model.get_params().get("scale_pos_weight") or 1.0
+        return weighted / (weighted + weight * (1.0 - weighted))
 
     def predict(self, df: pl.DataFrame) -> np.ndarray:
         return (self.predict_proba(df) >= 0.5).astype(int)

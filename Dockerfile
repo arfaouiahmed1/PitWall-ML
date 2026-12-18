@@ -17,6 +17,7 @@ COPY apps/api ./apps/api
 COPY configs ./configs
 COPY data/bronze ./data/bronze
 COPY artifacts/champion ./artifacts/champion
+COPY results/degradation.json ./results/degradation.json
 
 RUN pip install --upgrade pip && pip install -e "."
 

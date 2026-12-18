@@ -43,6 +43,15 @@ export default function AccuracyPage() {
       </section>
 
       <section>
+        <h2 className="font-display text-xl font-semibold">How much a worn tyre costs</h2>
+        <p className="mt-2 text-muted">
+          Seconds lost for each lap of age:{" "}
+          {Object.entries(results.tyre_wear).map(([name, s]) => `${name.toLowerCase()} ${s.toFixed(3)}`).join(", ")}. Looking {results.wear_check.horizon_laps} laps ahead on the held-out races, the forecast misses by{" "}
+          {seconds(results.wear_check.mae_with_wear_s)} with this, against {seconds(results.wear_check.mae_lap_trend_only_s)} without it.
+        </p>
+      </section>
+
+      <section>
         <h2 className="font-display text-xl font-semibold">What these numbers do not show</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
           <li>Three races from one season; another set could rank the models differently.</li>

@@ -1674,6 +1674,16 @@ async def _replay_state(
     return state
 
 
+DEGRADATION_PATH = Path(__file__).resolve().parents[3] / "results" / "degradation.json"
+
+
+def _tyre_wear() -> dict:
+    """Measured wear per compound; written by pipelines/degradation.py."""
+    if not DEGRADATION_PATH.exists():
+        raise HTTPException(status_code=503, detail="tyre_wear_unavailable")
+    return json.loads(DEGRADATION_PATH.read_text(encoding="utf-8"))["compounds"]
+
+
 def _pace_model():
     model = hybrid_model if hybrid_model is not None else quantile_model
     if model is None:
@@ -1720,6 +1730,7 @@ async def race_tower(replay_id: str | None = None, lap: int = Query(20, ge=1)) -
                 "last_lap_s": _round(ds.last_lap_s),
                 "compound": ds.compound,
                 "tyre_age": ds.tyre_age,
+                "stint_no": ds.stint_no,
                 "forecast": forecasts.get(ds.driver_number),
             }
             for ds in drivers
@@ -1821,7 +1832,7 @@ async def simulate(payload: SimulateRequest | None = None) -> dict[str, Any]:
         n_simulations=body.n_simulations,
         laps_remaining=body.laps_remaining,
         pace_model=pace,
-        pit_model=pit_model,
+        wear=_tyre_wear(),
         features=features,
     )
 
@@ -1853,7 +1864,7 @@ async def whatif(req: WhatIfRequest) -> WhatIfResponse:
         current_lap=req.current_lap,
         n_simulations=max(50, min(req.simulations, 500)),
         pace_model=pace,
-        pit_model=pit_model,
+        wear=_tyre_wear(),
         features=features,
     )
     return WhatIfResponse(

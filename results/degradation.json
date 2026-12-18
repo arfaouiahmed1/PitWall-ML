@@ -1,0 +1,42 @@
+{
+  "lap_trend_s_per_lap": -0.06331703579084658,
+  "compounds": {
+    "SOFT": {
+      "wear_s_per_lap": 0.07807294163953482,
+      "wear_quartiles_s_per_lap": [
+        0.03896979060923711,
+        0.11170478344058613
+      ],
+      "pace_vs_medium_s": -0.2989507685269613,
+      "typical_stint_laps": 13,
+      "races": 10
+    },
+    "MEDIUM": {
+      "wear_s_per_lap": 0.057323703854324726,
+      "wear_quartiles_s_per_lap": [
+        0.03571942061999506,
+        0.07267099344316708
+      ],
+      "pace_vs_medium_s": 0.0,
+      "typical_stint_laps": 18,
+      "races": 40
+    },
+    "HARD": {
+      "wear_s_per_lap": 0.04198773226872271,
+      "wear_quartiles_s_per_lap": [
+        0.029394392111858347,
+        0.0598094116301458
+      ],
+      "pace_vs_medium_s": 0.1449833290632787,
+      "typical_stint_laps": 23,
+      "races": 36
+    }
+  },
+  "held_out_check": {
+    "horizon_laps": 10,
+    "n_pairs": 1465,
+    "mae_same_as_now_s": 0.60680614334471,
+    "mae_lap_trend_only_s": 0.6460840137733909,
+    "mae_with_wear_s": 0.5718082678918683
+  }
+}

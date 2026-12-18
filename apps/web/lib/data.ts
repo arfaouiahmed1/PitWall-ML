@@ -39,18 +39,20 @@ export type Stop = {
   lap: number;
   totalLaps: number;
   /** Full laps run before the car comes in. */
-  after: number;
+  /** null: no further stop. */
+  after: number | null;
   compound: string;
   push: number;
 };
 
 export async function simulateStop(stop: Stop): Promise<WhatIf | null> {
-  if (DEMO) return (await demo<Record<string, WhatIf>>(`whatif-${stop.lap}`))?.[`${stop.driver}-${stop.after}`] ?? null;
+  if (DEMO) return (await demo<Record<string, WhatIf>>(`whatif-${stop.lap}`))?.[`${stop.driver}-${stop.after ?? "none"}`] ?? null;
   const body = {
     replay_id: stop.replayId,
     driver_number: stop.driver,
     current_lap: stop.lap,
-    target_pit_lap: stop.lap + stop.after,
+    // A lap past the flag means no stop.
+    target_pit_lap: stop.after === null ? stop.totalLaps + 1 : stop.lap + stop.after,
     target_compound: stop.compound,
     push_pace_delta_s: stop.push,
     remaining_laps: stop.totalLaps - stop.lap,

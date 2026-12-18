@@ -3,6 +3,18 @@
   "persistence_mae_s": 0.6768497088791847,
   "hybrid_median_abs_s": 0.205204301622409,
   "hybrid_coverage_80_raw": 0.7580058224163028,
+  "tyre_wear": {
+    "SOFT": 0.07807294163953482,
+    "MEDIUM": 0.057323703854324726,
+    "HARD": 0.04198773226872271
+  },
+  "wear_check": {
+    "horizon_laps": 10,
+    "n_pairs": 1465,
+    "mae_same_as_now_s": 0.60680614334471,
+    "mae_lap_trend_only_s": 0.6460840137733909,
+    "mae_with_wear_s": 0.5718082678918683
+  },
   "n_test_laps": 2748,
   "coverage_80_calibrated": 0.8771217712177122,
   "races": [

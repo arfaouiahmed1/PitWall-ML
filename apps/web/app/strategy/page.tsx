@@ -10,14 +10,14 @@ import { defaultRace, driverName, type Session, type Tower, type WhatIf } from "
 const STOP_AFTER = [0, 4, 8];
 const COMPOUNDS = ["SOFT", "MEDIUM", "HARD"];
 const START_LAP = 20;
-/** Finishing positions closer than this are not worth calling apart. */
-const SAME_PLACE = 0.3;
+/** Stops closer in race time than this are not worth calling apart. */
+const SAME_TIME_S = 1;
 const SETTLE_MS = 500;
 
-const percent = (p: number) => `${Math.round(p * 100)}%`;
 const select = "rounded border border-line bg-surface px-3 py-2 font-display text-lg text-ink";
 
-type Option = { after: number; answer: WhatIf };
+/** ``after`` null means no further stop. */
+type Option = { after: number | null; answer: WhatIf };
 
 export default function StrategyPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -30,7 +30,7 @@ export default function StrategyPage() {
   const [tower, setTower] = useState<Tower | null>(null);
   const [options, setOptions] = useState<Option[]>([]);
   const [done, setDone] = useState(false);
-  const [chosen, setChosen] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<number | null | undefined>(undefined);
 
   // Read the deep link from the race page once, without useSearchParams (static export).
   useEffect(() => {
@@ -60,16 +60,19 @@ export default function StrategyPage() {
   const row = rows.find((r) => r.driver_number === driver) ?? rows[0];
   const number = row?.driver_number;
   const totalLaps = tower?.total_laps ?? 0;
+  // Running to the flag is only legal once a car has already changed tyres.
+  const canStayOut = (row?.stint_no ?? 1) > 1;
 
   useEffect(() => {
     setOptions([]);
-    setChosen(null);
+    setChosen(undefined);
     setDone(false);
     if (number == null || !totalLaps) return;
     let stale = false;
     const timer = setTimeout(async () => {
       const found: Option[] = [];
-      for (const after of STOP_AFTER.filter((a) => lap + a < totalLaps)) {
+      const stops: (number | null)[] = STOP_AFTER.filter((a) => lap + a < totalLaps);
+      for (const after of canStayOut ? [...stops, null] : stops) {
         const answer = await simulateStop({ replayId, driver: number, lap, totalLaps, after, compound, push });
         if (stale) return;
         if (answer) found.push({ after, answer });
@@ -81,14 +84,16 @@ export default function StrategyPage() {
       stale = true;
       clearTimeout(timer);
     };
-  }, [replayId, number, lap, totalLaps, compound, push]);
+  }, [replayId, number, lap, totalLaps, canStayOut, compound, push]);
 
-  const ranked = [...options].sort((a, b) => a.answer.whatif_expected_position - b.answer.whatif_expected_position || a.answer.time_delta_s - b.answer.time_delta_s);
+  const ranked = [...options].sort((a, b) => a.answer.time_delta_s - b.answer.time_delta_s);
   const best = ranked[0];
-  const close = ranked.length > 1 && ranked[ranked.length - 1].answer.whatif_expected_position - best.answer.whatif_expected_position < SAME_PLACE;
+  const saved = best ? ranked[ranked.length - 1].answer.time_delta_s - best.answer.time_delta_s : 0;
+  const close = ranked.length > 1 && saved < SAME_TIME_S;
   const shown = options.find((o) => o.after === chosen) ?? best;
   const name = row ? driverName(row) : "this driver";
   const stopLap = (after: number) => lap + after + 1;
+  const when = (after: number | null) => (after === null ? "No more stops" : after === 0 ? "Next lap" : `In ${after} laps`);
   const gaps = shown ? shown.answer.gap_trajectory.flatMap((g) => [g.baseline, g.whatif]) : [];
 
   return (
@@ -137,10 +142,11 @@ export default function StrategyPage() {
         ) : (
           <p className="font-display text-2xl">
             {close ? (
-              <>The model cannot tell these stops apart: its lap times barely change as a tyre wears, so every option ends near <b>P{best.answer.whatif_expected_position.toFixed(1)}</b>.</>
+              <>It makes little difference: the options are within {Math.max(0.1, saved).toFixed(1)} s of each other.</>
             ) : (
               <>
-                <b className="text-forecast">Pit on lap {stopLap(best.after)}.</b> Expected finish P{best.answer.whatif_expected_position.toFixed(1)}.
+                <b className="text-forecast">{best.after === null ? "Stay out to the flag." : `Pit on lap ${stopLap(best.after)}.`}</b>{" "}
+                {ranked.length > 1 && `${saved.toFixed(1)} s faster than the worst option here, `}finishing about P{best.answer.whatif_expected_position.toFixed(1)}.
               </>
             )}
           </p>
@@ -154,20 +160,18 @@ export default function StrategyPage() {
             <tr className="border-b border-line">
               <th className="py-1 font-normal">Stop</th>
               <th className="text-right font-normal">Expected finish</th>
-              <th className="text-right font-normal">Chance of winning</th>
-              <th className="text-right font-normal">Gap to leader at the flag</th>
+              <th className="text-right font-normal">Race time vs usual plan</th>
             </tr>
           </thead>
           <tbody>
             {options.map(({ after, answer }) => (
-              <tr key={after} onClick={() => setChosen(after)} className={`cursor-pointer border-b border-line/60 ${shown?.after === after ? "bg-raised" : "hover:bg-raised/60"}`}>
+              <tr key={after ?? "none"} onClick={() => setChosen(after)} className={`cursor-pointer border-b border-line/60 ${shown?.after === after ? "bg-raised" : "hover:bg-raised/60"}`}>
                 <td className="py-2 pl-1">
                   <button type="button" aria-pressed={shown?.after === after}>
-                    {after === 0 ? "Next lap" : `In ${after} laps`} <span className="text-muted">(lap {stopLap(after)})</span>
+                    {when(after)} {after !== null && <span className="text-muted">(lap {stopLap(after)})</span>}
                   </button>
                 </td>
                 <td className="text-right">P{answer.whatif_expected_position.toFixed(1)}</td>
-                <td className="text-right">{percent(answer.whatif_win_prob)}</td>
                 <td className="pr-1 text-right">
                   {answer.time_delta_s > 0 ? "+" : ""}
                   {answer.time_delta_s.toFixed(1)} s
@@ -180,19 +184,19 @@ export default function StrategyPage() {
 
       {shown && (
         <section>
-          <h2 className="font-display text-lg font-semibold">Stopping on lap {stopLap(shown.after)}: gap to the leader</h2>
+          <h2 className="font-display text-lg font-semibold">{shown.after === null ? "Staying out" : `Stopping on lap ${stopLap(shown.after)}`}: gap to the leader</h2>
           <LineChart
-            title="Average gap to the leader with this stop and without a fixed plan"
+            title="Average gap to the leader with this plan and with the usual one-stop plan"
             lastX={shown.answer.gap_trajectory.length}
             domain={[0, Math.max(1, ...gaps)]}
             format={(v) => `${v.toFixed(0)} s`}
             series={[
-              { label: "no fixed plan", points: shown.answer.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.baseline })), className: "stroke-muted" },
-              { label: "this stop", points: shown.answer.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.whatif })), className: "stroke-forecast", dashed: true },
+              { label: "usual plan", points: shown.answer.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.baseline })), className: "stroke-muted" },
+              { label: "this plan", points: shown.answer.gap_trajectory.map((g, i) => ({ x: i + 1, y: g.whatif })), className: "stroke-forecast", dashed: true },
             ]}
           />
           <p className="text-sm text-muted">
-            Blue dashed is this stop, grey is leaving it open. Gap changes in the table are against the grey line. Laps count from lap {lap}. Overtaking is not modelled.
+            Blue dashed is this plan; grey is the usual one-stop plan, which the table&rsquo;s time column compares against. Tyre wear is measured from past races. Laps count from lap {lap}. Overtaking is not modelled and everyone holds their current pace, so finishing positions look more certain than a real race.
           </p>
         </section>
       )}

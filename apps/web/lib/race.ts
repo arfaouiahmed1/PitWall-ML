@@ -10,6 +10,7 @@ export type TowerRow = {
   last_lap_s: number | null;
   compound: string;
   tyre_age: number | null;
+  stint_no: number | null;
   forecast: (Quantiles & { pit_next_3: number | null }) | null;
 };
 
@@ -31,7 +32,6 @@ export type Trace = {
 export type WhatIf = {
   time_delta_s: number;
   whatif_expected_position: number;
-  whatif_win_prob: number;
   gap_trajectory: { lap: number; baseline: number; whatif: number }[];
 };
 

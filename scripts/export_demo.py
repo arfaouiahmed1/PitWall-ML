@@ -72,20 +72,23 @@ def main() -> None:
             ]
             answers = {}
             for row in running:
-                for after in (a for a in STOP_AFTER if lap + a < total):
+                stops = [a for a in STOP_AFTER if lap + a < total]
+                for after in [*stops, None] if (row["stint_no"] or 1) > 1 else stops:
                     response = client.post(
                         "/whatif",
                         json={
                             "replay_id": replay_id,
                             "driver_number": row["driver_number"],
                             "current_lap": lap,
-                            "target_pit_lap": lap + after,
+                            "target_pit_lap": total + 1 if after is None else lap + after,
                             "remaining_laps": total - lap,
                             "simulations": SIMULATIONS,
                         },
                     )
                     response.raise_for_status()
-                    answers[f"{row['driver_number']}-{after}"] = response.json()
+                    answers[f"{row['driver_number']}-{'none' if after is None else after}"] = (
+                        response.json()
+                    )
             save(f"whatif-{lap}", answers)
             print(f"lap {lap}: {len(answers)} stops simulated", flush=True)
 
