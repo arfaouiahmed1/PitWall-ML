@@ -1,0 +1,6 @@
+scripts:
+  setup: |
+    uv sync --frozen --python 3.12 || exit /b 1
+    cd /d apps\web
+    call npm ci || exit /b 1
+    cd /d "%ORCA_WORKTREE_PATH%"
