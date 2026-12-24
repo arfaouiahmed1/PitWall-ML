@@ -25,3 +25,8 @@ def test_unknown_paths_share_one_metric_label():
     metrics = client.get("/metrics").text
     assert "probe-12345" not in metrics
     assert 'endpoint="unmatched"' in metrics
+
+
+def test_health_reports_the_running_build(monkeypatch):
+    monkeypatch.setenv("PITWALL_BUILD_SHA", "abc123")
+    assert TestClient(app).get("/health").json()["build"] == "abc123"

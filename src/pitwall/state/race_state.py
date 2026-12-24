@@ -41,6 +41,7 @@ class DriverState:
     status: str = "running"
     # 2026 additions
     team_name: str | None = None
+    code: str | None = None
     car_name: str | None = None
     # energy/aero state (estimated)
     battery_soc_percent: float | None = None
@@ -89,6 +90,7 @@ class RaceState:
             if dn is None:
                 return
             ds = self.drivers.setdefault(dn, DriverState(driver_number=dn))
+            ds.code = p.get("driver_code") or ds.code
             # capture team name for car profile lookup
             if p.get("team_name"):
                 ds.team_name = p["team_name"]

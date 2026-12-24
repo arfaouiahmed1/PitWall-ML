@@ -29,7 +29,7 @@ Read left to right: a model that looked excellent on generated data fell apart o
 | Aug 21 | `91ca5be` | V3: Prometheus, Grafana, Evidently drift, shadow replay wiring |
 | Aug 22 | `085d00b` | V4: feature store, flow runner, event bus, infra parity, strict-lint cleanup |
 | Aug 22 | `57067f3` | First real ingest exposes the NaT LapTime bug; boundary fix |
-| Aug 22 | `fbcf7cd` | Frontend honesty pass: client-side demo sim, honest mode labels |
+| Aug 22 | `fbcf7cd` | Frontend cleanup: client-side demo sim, mode labels |
 | Aug 22 | `c6c8db2` | Green-flag targets plus CQR calibration: MAE 8.44 s to 1.64 s, coverage 6% to 84% |
 
 ## The phases
@@ -96,7 +96,7 @@ V4 rebuilt the serious-MLOps pieces to run locally with zero new runtime depende
 
 Verification stayed strict throughout: 32 tests passing, ruff clean under strict rules, both frontend builds compiling, compose config valid, CI green in 7m03s. Each work item carried an adversarial review pass before it counted as done, hunting specific failure classes: stale state, misleading success output, flaky tests, hung commands, dirty worktrees. The point-in-time store test, for example, asserts the joined value is the historically correct one (94.0, not the latest 999.0), not merely that the query exited zero.
 
-### Frontend honesty pass
+### Frontend cleanup
 
 The hosted Pages demo has no backend to stream from. Rather than fake a connection, the dashboard got a client-side simulator (`apps/web/lib/raceSim.ts`) that advances a lightweight race model entirely in the browser: per-driver base pace, tyre degradation, stochastic lap noise, occasional slow laps, and pit stops inside the classic window. It auto-starts where no WebSocket exists and freezes the moment a real replay connects, so the demo never masquerades as the real pipeline.
 
@@ -190,7 +190,7 @@ The calibrator computes conformity scores `E_i = max(q10_i - y_i, y_i - q90_i)` 
 
 45 training races (all of 2024 plus 21 of 2025), 1 validation race (2025 Spanish GP), 2 test races (2025 Sao Paulo GP, 2025 United States GP), leaving 1,885 held-out test laps. Every number in the final results row comes from those two test races and nothing else.
 
-### Honest caveats
+### Caveats
 
 - **Two test races is a small sample.** These numbers carry real variance, and a different pair of races would move them.
 - **Compound effects are under-captured.** The HARD residual sits at 4.17 s against 1.41 s on softs, so something compound-specific is missing from the current features.

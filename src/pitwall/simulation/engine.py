@@ -1,9 +1,10 @@
-"""Monte Carlo race simulator: samples lap-time quantiles and pit stops.
+"""Monte Carlo race simulator.
 
-Every simulation advances one lap at a time in a single model batch. The lap time
-is drawn from a Gaussian with mu=q50 and sigma from the 80% interval. Rolling pace
-and weather stay at their last observed values; tyre age, stint, compound, lap
-number and position in the race move with the simulation. Overtaking is not modelled.
+The pace model forecasts each car once, from its current laps. From there a lap time
+is drawn around that forecast and moved by the measured tyre wear and compound pace
+(pipelines/degradation.py). A car that has not stopped yet does so once, when its
+tyre reaches a typical stint length; one that has stopped stays out.
+Fuel burn is the same for everyone and left out. Overtaking is not modelled.
 """
 
 from __future__ import annotations
@@ -18,6 +19,10 @@ from pitwall.features.live import live_features
 from pitwall.state.race_state import DriverState
 
 PIT_LOSS_S = 22.0  # avg stationary + entry/exit
+# Rivals stop within this many laps of the typical stint length.
+STINT_SPREAD = 3
+# Nobody stops for tyres with fewer laps than this left.
+LAST_STOP_MARGIN = 5
 
 
 @dataclass
@@ -36,8 +41,14 @@ def inputs_from_state(
     states: list[DriverState], session_id: str, total_laps: int | None
 ) -> tuple[list[DriverStateSim], pl.DataFrame]:
     """Simulator drivers and their model features, for drivers with a timed lap."""
+    leader_lap = max((s.last_lap_no or 0 for s in states), default=0)
     states = sorted(
-        (s for s in states if s.last_lap_s is not None or s.lap_times),
+        (
+            s
+            for s in states
+            if (s.last_lap_s is not None or s.lap_times)
+            and (s.last_lap_no or 0) >= leader_lap - 1  # retired cars are out
+        ),
         key=lambda s: s.position or 999,
     )
     if not states:
@@ -69,87 +80,82 @@ def _run(
     n_simulations: int,
     laps_remaining: int,
     pace_model,
-    pit_model,
+    wear: dict,
     features: pl.DataFrame | None,
     seed: int,
     pit_loss_s: float,
     deadline: float | None,
     target: int | None = None,
+    scripted: bool = False,
     pit_offset: int | None = None,
     target_compound: str | None = None,
     push_pace_delta_s: float = 0.0,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return finishing positions (sims, drivers) and, for ``target``, its gap per lap."""
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Finishing positions (sims, drivers), ``target``'s mean gap per lap and mean race time.
+
+    With ``scripted`` the target stops only at ``pit_offset``, or never if that is None.
+    """
     if pace_model is not None and features is None:
         raise ValueError("a pace model needs the drivers' feature rows")
     rng = np.random.default_rng(seed)
     shape = (n_simulations, len(drivers))
-    age = np.tile([d.tyre_age for d in drivers], (n_simulations, 1))
-    stint = np.tile([d.stint_no for d in drivers], (n_simulations, 1))
-    compound = np.tile(np.array([d.compound for d in drivers], dtype=object), (n_simulations, 1))
+
+    if pace_model is not None:
+        quantiles = pace_model.predict_quantiles(features)
+        q10, q50, q90 = (np.asarray(quantiles[a], dtype=float) for a in (0.1, 0.5, 0.9))
+    else:
+        q50 = np.array([90.0 + 0.07 * d.tyre_age for d in drivers])
+        q10, q90 = q50 - 0.6, q50 + 0.6
+    sigma = np.maximum(q90 - q10, 0.2) / 2.563103
+
+    def tyre(key: str, compound: np.ndarray, default: float) -> np.ndarray:
+        values = np.full(compound.shape, default)
+        for name, measured in wear.items():
+            values[compound == name] = measured[key]
+        return values
+
+    def tyre_time(compound: np.ndarray, age: np.ndarray) -> np.ndarray:
+        return tyre("pace_vs_medium_s", compound, 0.0) + tyre("wear_s_per_lap", compound, 0.0) * age
+
+    def stint_end(compound: np.ndarray) -> np.ndarray:
+        spread = rng.integers(-STINT_SPREAD, STINT_SPREAD + 1, size=shape)
+        return tyre("typical_stint_laps", compound, np.inf) + spread
+
+    start_age = np.tile([float(d.tyre_age) for d in drivers], (n_simulations, 1))
+    start_compound = np.tile(np.array([d.compound for d in drivers]), (n_simulations, 1))
+    # The forecast already includes the tyre each car is on now.
+    baked_in = tyre_time(start_compound, start_age)
+    age, compound = start_age.copy(), start_compound.astype("U12")
+    stop_at = stint_end(compound)
+    stopped = np.tile([d.stint_no > 1 for d in drivers], (n_simulations, 1))
     total = np.tile([float(d.current_time_s) for d in drivers], (n_simulations, 1))
-    start_lap = np.tile([d.lap_number for d in drivers], (n_simulations, 1))
-    base = None if features is None else pl.concat([features] * n_simulations)
     mean_gap = np.zeros(laps_remaining)
 
     for step in range(laps_remaining):
         if deadline is not None and time.monotonic() > deadline:
             raise TimeoutError("simulation deadline passed")
-        frame = None
-        if base is not None:
-            lap = start_lap + step + 1
-            columns = {
-                "tyre_age": age,
-                "tyre_age_sq": age**2,
-                "stint_lap": age + 1,
-                "stint_no": stint,
-                "lap_number": lap,
-                "race_progress": lap / (start_lap + laps_remaining),
-            }
-            frame = base.with_columns(
-                *(pl.Series(name, values.ravel()) for name, values in columns.items()),
-                pl.Series("compound", compound.ravel().tolist(), dtype=pl.Utf8),
-            )
-
-        if pace_model is not None:
-            quantiles = pace_model.predict_quantiles(frame)
-            q10, q50, q90 = (np.asarray(quantiles[a]).reshape(shape) for a in (0.1, 0.5, 0.9))
-        else:
-            q50 = 90.0 + 0.07 * age
-            q10, q90 = q50 - 0.6, q50 + 0.6
-
-        if pit_model is not None:
-            horizon_prob = np.clip(pit_model.predict_proba(frame), 0.0, 0.95).reshape(shape)
-            # The model answers "pits within `horizon` laps"; sampling needs one lap.
-            pit_prob = 1.0 - (1.0 - horizon_prob) ** (1.0 / pit_model.horizon)
-        else:
-            pit_prob = np.select([age >= 14, age >= 12], [0.35, 0.12], 0.015)
-
-        pits = rng.random(shape) < pit_prob
-        if target is not None and pit_offset is not None:
-            # A scripted stop is the driver's only stop.
+        pits = ~stopped & (age >= stop_at) & (laps_remaining - step > LAST_STOP_MARGIN)
+        if target is not None and scripted:
             pits[:, target] = step == pit_offset
 
-        sigma = np.maximum(q90 - q10, 0.2) / 2.563103
-        lap_time = np.clip(rng.normal(q50, sigma), q10 - 1.0, q90 + 2.0)
+        lap_time = q50 + sigma * rng.standard_normal(shape)
+        lap_time += tyre_time(compound, age) - baked_in
         if target is not None and push_pace_delta_s:
             lap_time[:, target] += push_pace_delta_s
-            if push_pace_delta_s < 0:
-                worn = np.where(age[:, target] > 10, age[:, target] / 15.0, 0.0)
-                lap_time[:, target] += -push_pace_delta_s * 0.2 * worn
 
         total += lap_time + pits * pit_loss_s
-        fresh = np.where(compound == "MEDIUM", "HARD", "MEDIUM")
-        if target is not None and pit_offset is not None and target_compound:
+        fresh = np.where(compound == "HARD", "MEDIUM", "HARD")
+        if target is not None and scripted and target_compound:
             fresh[:, target] = target_compound
         compound = np.where(pits, fresh, compound)
-        age = np.where(pits, 0, age + 1)
-        stint = stint + pits
+        age = np.where(pits, 0.0, age + 1)
+        stopped |= pits
         if target is not None:
             mean_gap[step] = float(np.mean(total[:, target] - total.min(axis=1)))
 
     positions = np.argsort(np.argsort(total, axis=1, kind="stable"), axis=1) + 1
-    return positions, mean_gap
+    race_time = 0.0 if target is None else float(total[:, target].mean())
+    return positions, mean_gap, race_time
 
 
 def simulate_race(
@@ -157,7 +163,7 @@ def simulate_race(
     n_simulations: int = 5000,
     laps_remaining: int = 20,
     pace_model=None,
-    pit_model=None,
+    wear: dict | None = None,
     seed: int = 42,
     pit_loss_s: float = PIT_LOSS_S,
     features: pl.DataFrame | None = None,
@@ -170,12 +176,12 @@ def simulate_race(
     """
     if not drivers:
         return {"win_prob": {}, "podium_prob": {}, "expected_position": {}}
-    positions, _ = _run(
+    positions, _, _ = _run(
         drivers,
         n_simulations,
         laps_remaining,
         pace_model,
-        pit_model,
+        wear or {},
         features,
         seed,
         pit_loss_s,
@@ -195,31 +201,6 @@ def simulate_race(
     }
 
 
-def _cliff_risk(
-    target_compound: str,
-    start_tyre_age: int,
-    remaining_laps: int,
-    pit_lap_offset: int | None,
-    push_pace_delta_s: float,
-) -> float:
-    """Heuristic tyre cliff risk 0..1 from final stint length, compound and push."""
-    comp = target_compound.upper()
-    if pit_lap_offset is None:
-        final_age = start_tyre_age + remaining_laps
-    else:
-        final_age = remaining_laps - pit_lap_offset - 1
-
-    steps = ((22, 0.85), (18, 0.65), (14, 0.40), (10, 0.20))
-    base = next((risk for age, risk in steps if final_age >= age), 0.08)
-    base *= {"SOFT": 1.6, "MEDIUM": 1.2, "HARD": 0.75, "INTERMEDIATE": 0.9, "WET": 0.9}.get(
-        comp, 1.0
-    )
-    if comp == "HARD" and push_pace_delta_s < -0.15 and final_age < 6:
-        base += 0.10  # graining while pushing a cold hard tyre
-    base -= push_pace_delta_s * 0.5
-    return float(max(0.0, min(1.0, base)))
-
-
 def simulate_what_if(
     drivers: list[DriverStateSim],
     driver_number: int | str,
@@ -230,30 +211,31 @@ def simulate_what_if(
     current_lap: int = 20,
     n_simulations: int = 1000,
     pace_model=None,
-    pit_model=None,
+    wear: dict | None = None,
     seed: int = 42,
     pit_loss_s: float = PIT_LOSS_S,
     features: pl.DataFrame | None = None,
     deadline: float | None = None,
 ) -> dict:
-    """Compare one driver's scripted stop against the unscripted race.
+    """Compare one driver's scripted stop with stopping like everyone else.
 
-    ``time_delta_s`` is the change in mean gap to the leader at the flag
-    (negative is better). Both runs share a seed, so the difference is not noise.
-    A ``target_pit_lap`` outside the remaining laps scripts no stop.
+    ``time_delta_s`` is the change in the driver's mean race time (negative is
+    faster). Both runs share a seed, so the difference is not noise.
+    A ``target_pit_lap`` outside the remaining laps means no further stop.
     """
     target = [d.driver_id for d in drivers].index(str(driver_number))
     offset = target_pit_lap - current_lap
     pit_offset = offset if 0 <= offset < remaining_laps else None
     compound = target_compound.upper()
-    shared = (n_simulations, remaining_laps, pace_model, pit_model, features, seed, pit_loss_s)
+    shared = (n_simulations, remaining_laps, pace_model, wear or {}, features, seed, pit_loss_s)
 
-    base_pos, base_gap = _run(drivers, *shared, deadline, target=target)
-    new_pos, new_gap = _run(
+    base_pos, base_gap, base_time = _run(drivers, *shared, deadline, target=target)
+    new_pos, new_gap, new_time = _run(
         drivers,
         *shared,
         deadline,
         target=target,
+        scripted=True,
         pit_offset=pit_offset,
         target_compound=compound,
         push_pace_delta_s=push_pace_delta_s,
@@ -265,11 +247,8 @@ def simulate_what_if(
     return {
         "re_entry_position_dist": distribution,
         "baseline_position_dist": {int(p): float((base == p).mean()) for p in np.unique(base)},
-        "time_delta_s": float(new_gap[-1] - base_gap[-1]),
+        "time_delta_s": new_time - base_time,
         "win_prob_delta": float((new == 1).mean() - (base == 1).mean()),
-        "cliff_risk": _cliff_risk(
-            compound, drivers[target].tyre_age, remaining_laps, pit_offset, push_pace_delta_s
-        ),
         "baseline_win_prob": float((base == 1).mean()),
         "whatif_win_prob": float((new == 1).mean()),
         "baseline_expected_position": float(base.mean()),

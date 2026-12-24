@@ -1,9 +1,8 @@
 name: Retrain on new race data
 
 # Weekly MLOps loop: detect missing races -> ingest them -> train a candidate
-# -> gate promotion through pitwall.registry.promote_cli -> commit the updated
-# lightweight champion state (JSON only; model binaries and silver parquet stay
-# out of git). A pinned public release asset bootstraps the first run; the
+# -> gate promotion through pitwall.registry.promote_cli -> commit the new
+# champion bundle, models included (silver parquet stays out of git). A pinned public release asset bootstraps the first run; the
 # actions/cache `silver-laps-*` family is only an accelerator after that.
 
 on:
@@ -63,13 +62,15 @@ jobs:
           key: silver-laps-${{ hashFiles('configs/season_schedule.json') }}-${{ hashFiles('configs/silver_seed.json') }}-seed
       - name: Detect missing races
         id: detect
+        env:
+          FORCE: ${{ github.event.inputs.force || 'false' }}
         run: |
           python scripts/ingest_missing.py --dry-run | tee detect_summary.txt
           SUMMARY=$(tail -n 1 detect_summary.txt)
           MISSING=$(echo "$SUMMARY" | jq -r '.missing_count')
           NEW_COUNT=$(echo "$SUMMARY" | jq -r '.existing_count + .missing_count')
           echo "n_silver_files=${NEW_COUNT}" >> "$GITHUB_OUTPUT"
-          if [ "${MISSING}" -gt 0 ] || [ "${{ github.event.inputs.force || 'false' }}" = "true" ]; then
+          if [ "${MISSING}" -gt 0 ] || [ "$FORCE" = "true" ]; then
             echo "new_data=true" >> "$GITHUB_OUTPUT"
           else
             echo "new_data=false" >> "$GITHUB_OUTPUT"
@@ -198,7 +199,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add artifacts/champion/metrics.json artifacts/champion/train_state.json
+          # Models and metrics travel together, or the served model no longer matches them.
+          git add -A artifacts/champion
           git commit -m "mlops: promote candidate ${{ github.run_id }} [skip ci]"
           git push
       - name: Write blocked summary

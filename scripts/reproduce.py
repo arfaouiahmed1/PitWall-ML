@@ -37,6 +37,7 @@ def main() -> None:
     for name in ("metrics.json", "splits.json"):
         shutil.copyfile(ROOT / MODEL_DIR / name, ROOT / "results" / name)
     run("-m", "pipelines.evaluate")
+    run("-m", "pipelines.degradation")
     run("-m", "pipelines.benchmark_gp_generality")
     run("scripts/render_results.py")
 

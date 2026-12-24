@@ -55,6 +55,25 @@ def _lap_rows(ds: DriverState, session_id: str) -> list[dict]:
     return rows
 
 
+def lap_row(ds: DriverState, session_id: str) -> dict:
+    """The model input row for the driver's latest lap."""
+    return _lap_rows(ds, session_id)[-1]
+
+
+def lap_features(rows: list[dict], total_laps: int | None) -> pl.DataFrame:
+    """Features for every row, so a whole race can be scored lap by lap."""
+    gold = build_pace_features(pl.DataFrame(rows, schema=_SCHEMA))
+    return _with_race_columns(gold, total_laps)
+
+
+def _with_race_columns(frame: pl.DataFrame, total_laps: int | None) -> pl.DataFrame:
+    return frame.with_columns(
+        (pl.col("lap_number") / total_laps if total_laps else pl.lit(0.5)).alias("race_progress"),
+        (pl.col("tyre_age") ** 2).alias("tyre_age_sq"),
+        (pl.col("tyre_age") + 1).alias("stint_lap"),
+    )
+
+
 def live_features(
     drivers: Iterable[DriverState], session_id: str, total_laps: int | None = None
 ) -> pl.DataFrame:
@@ -67,8 +86,5 @@ def live_features(
     gold = build_pace_features(pl.DataFrame(rows, schema=_SCHEMA))
     latest = gold.group_by("driver_number", maintain_order=True).agg(pl.all().last())
     order = pl.DataFrame({"driver_number": [str(ds.driver_number) for ds in drivers]})
-    return order.join(latest, on="driver_number", how="left", maintain_order="left").with_columns(
-        (pl.col("lap_number") / total_laps if total_laps else pl.lit(0.5)).alias("race_progress"),
-        (pl.col("tyre_age") ** 2).alias("tyre_age_sq"),
-        (pl.col("tyre_age") + 1).alias("stint_lap"),
-    )
+    joined = order.join(latest, on="driver_number", how="left", maintain_order="left")
+    return _with_race_columns(joined, total_laps)

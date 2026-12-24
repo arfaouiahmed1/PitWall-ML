@@ -6,20 +6,23 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import time
 from collections import deque
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import polars as pl
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
-from pitwall.features.live import live_features
+from pitwall.features.live import lap_features, lap_row, live_features
 from pitwall.ingestion.live_recorder import LiveRaceRecorder
 from pitwall.ingestion.replay import (
     ParquetReplaySource,
@@ -491,6 +494,7 @@ async def health() -> dict[str, Any]:
 
     return {
         "status": overall_status,
+        "build": os.getenv("PITWALL_BUILD_SHA") or None,
         "model_version": model_version,
         "model": {
             "loaded": model_loaded,
@@ -686,6 +690,21 @@ async def live_capture_status() -> LiveStatusResponse:
         )
 
 
+def _has_timed_laps(replay: ReplaySession) -> bool:
+    """Whether a recording's lap tables hold any lap time, without loading the race."""
+    path = Path(replay.path)
+    tables = [path] if path.is_file() else list(path.rglob("laps.parquet"))
+    if not tables:
+        return True  # an event log: only reading it would tell
+    for table in tables:
+        columns = pl.scan_parquet(table)
+        if "lap_time_s" in columns.collect_schema() and not (
+            columns.filter(pl.col("lap_time_s").is_not_null()).head(1).collect().is_empty()
+        ):
+            return True
+    return False
+
+
 @app.get("/race/sessions")
 async def get_replay_sessions() -> list[dict[str, Any]]:
     return [
@@ -695,7 +714,7 @@ async def get_replay_sessions() -> list[dict[str, Any]]:
             "event": replay.event,
             "session_type": replay.session_type,
             "label": replay.label,
-            "available": True,
+            "available": _has_timed_laps(replay),
         }
         for replay in replay_sessions.values()
     ]
@@ -1625,17 +1644,149 @@ async def monitoring_overview() -> dict[str, Any]:
     }
 
 
-async def _replay_state(replay_id: str, lap: int) -> RaceState:
+async def _replay_state(
+    replay_id: str, lap: int, on_lap: Callable[[DriverState, dict], None] | None = None
+) -> RaceState:
     """The state of a recorded race once ``lap`` laps have been run."""
     replay = replay_sessions.get(replay_id)
     if replay is None:
         raise HTTPException(status_code=404, detail="unknown replay_id")
     state = RaceState(session_id=replay.id)
+    crossed: dict[int, dict[int, float]] = {}  # lap -> driver -> session time at the line
     source = ParquetReplaySource(ReplayConfig(bronze_path=replay.path, speed="MAX"))
     async for event in source.events():
-        if (event.payload.get("lap_number") or 0) <= lap:
-            state.apply(event)
+        number = event.payload.get("lap_number") or 0
+        if number > lap:
+            continue
+        state.apply(event)
+        if str(event.event_type) != "lap" or event.driver_number is None:
+            continue
+        if (at := event.payload.get("session_time_s")) is not None:
+            crossed.setdefault(int(number), {})[event.driver_number] = at
+        if on_lap is not None and event.payload.get("lap_time_s") is not None:
+            on_lap(state.drivers[event.driver_number], event.payload)
+
+    # Recordings carry no gaps, so take them from when each car crossed the line.
+    for ds in state.drivers.values():
+        line = crossed.get(ds.last_lap_no or 0, {})
+        if ds.driver_number in line:
+            ds.gap_to_leader_s = line[ds.driver_number] - min(line.values())
     return state
+
+
+DEGRADATION_PATH = Path(__file__).resolve().parents[3] / "results" / "degradation.json"
+
+
+def _tyre_wear() -> dict:
+    """Measured wear per compound; written by pipelines/degradation.py."""
+    if not DEGRADATION_PATH.exists():
+        raise HTTPException(status_code=503, detail="tyre_wear_unavailable")
+    return json.loads(DEGRADATION_PATH.read_text(encoding="utf-8"))["compounds"]
+
+
+def _pace_model():
+    model = hybrid_model if hybrid_model is not None else quantile_model
+    if model is None:
+        raise HTTPException(status_code=503, detail="model_unavailable")
+    return model
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(float(value), 3)
+
+
+@app.get("/race/tower")
+async def race_tower(replay_id: str | None = None, lap: int = Query(20, ge=1)) -> dict[str, Any]:
+    """The running order at one lap with each car's next-lap forecast and pit risk."""
+    state = await _replay_state(replay_id, lap) if replay_id else race_state
+    if not state.drivers:
+        raise HTTPException(status_code=503, detail="race_state_empty")
+    drivers = sorted(state.drivers.values(), key=lambda d: d.position or 999)
+    timed = [d for d in drivers if d.last_lap_s is not None and d.last_lap_no == state.lap]
+    forecasts: dict[int, dict[str, float | None]] = {}
+    if timed:
+        features = live_features(timed, state.session_id, state.total_laps)
+        quantiles = _pace_model().predict_quantiles(features)
+        pit = None if pit_model is None else pit_model.predict_proba(features)
+        for i, ds in enumerate(timed):
+            forecasts[ds.driver_number] = {
+                "q10": _round(quantiles[0.1][i]),
+                "q50": _round(quantiles[0.5][i]),
+                "q90": _round(quantiles[0.9][i]),
+                "pit_next_3": None if pit is None else _round(pit[i]),
+            }
+    return {
+        "lap": state.lap,
+        "total_laps": state.total_laps,
+        "track_status": state.track_status,
+        "rows": [
+            {
+                "driver_number": ds.driver_number,
+                "code": ds.code,
+                "team": ds.team_name,
+                "position": ds.position,
+                "running": ds.last_lap_no == state.lap,
+                "gap_to_leader_s": _round(ds.gap_to_leader_s),
+                "last_lap_s": _round(ds.last_lap_s),
+                "compound": ds.compound,
+                "tyre_age": ds.tyre_age,
+                "stint_no": ds.stint_no,
+                "forecast": forecasts.get(ds.driver_number),
+            }
+            for ds in drivers
+        ],
+    }
+
+
+@app.get("/race/trace")
+async def race_trace(replay_id: str, driver: int) -> dict[str, Any]:
+    """One driver's lap times beside the forecast made a lap earlier for each."""
+    rows: list[dict] = []
+    recorded: set[str] = set()
+
+    def keep(ds: DriverState, payload: dict) -> None:
+        if ds.driver_number == driver:
+            rows.append(lap_row(ds, replay_id))
+            recorded.add(payload.get("recorded_session"))
+
+    state = await _replay_state(replay_id, 10_000, keep)
+    if not rows:
+        raise HTTPException(status_code=404, detail="no timed laps for this driver")
+    features = lap_features(rows, state.total_laps)
+    quantiles = _pace_model().predict_quantiles(features)
+    times = {int(r["lap_number"]): r["lap_time_s"] for r in rows}
+    forecast = {
+        int(r["lap_number"]) + 1: {
+            "q10": _round(quantiles[0.1][i]),
+            "q50": _round(quantiles[0.5][i]),
+            "q90": _round(quantiles[0.9][i]),
+        }
+        for i, r in enumerate(rows)
+    }
+    scored = [n for n in times if n in forecast and n - 1 in times]
+    splits = settings.artifact_dir / "splits.json"
+    held_out = json.loads(splits.read_text(encoding="utf-8"))["test"] if splits.exists() else []
+
+    def mean_miss(predicted: Callable[[int], float]) -> float | None:
+        return (
+            _round(sum(abs(times[n] - predicted(n)) for n in scored) / len(scored))
+            if scored
+            else None
+        )
+
+    return {
+        "driver_number": driver,
+        "code": state.drivers[driver].code,
+        "total_laps": state.total_laps,
+        "held_out": bool(recorded & set(held_out)),
+        "laps": [
+            {"lap": n, "actual": _round(times.get(n)), **forecast.get(n, {})}
+            for n in sorted(set(times) | set(forecast))
+            if n <= max(times)
+        ],
+        "mean_miss_s": mean_miss(lambda n: forecast[n]["q50"]),
+        "repeat_last_miss_s": mean_miss(lambda n: times[n - 1]),
+    }
 
 
 def _simulation_inputs(state: RaceState):
@@ -1681,7 +1832,7 @@ async def simulate(payload: SimulateRequest | None = None) -> dict[str, Any]:
         n_simulations=body.n_simulations,
         laps_remaining=body.laps_remaining,
         pace_model=pace,
-        pit_model=pit_model,
+        wear=_tyre_wear(),
         features=features,
     )
 
@@ -1713,7 +1864,7 @@ async def whatif(req: WhatIfRequest) -> WhatIfResponse:
         current_lap=req.current_lap,
         n_simulations=max(50, min(req.simulations, 500)),
         pace_model=pace,
-        pit_model=pit_model,
+        wear=_tyre_wear(),
         features=features,
     )
     return WhatIfResponse(
