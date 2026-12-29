@@ -111,9 +111,7 @@ def test_train_fails_closed_after_ingest_if_silver_lake_is_partial() -> None:
 def test_seed_cache_key_is_content_addressed() -> None:
     # Given: seed bootstrap cache-save steps
     save_steps = [
-        step
-        for step in DETECT_STEPS
-        if str(step.get("uses", "")).startswith("actions/cache/save@")
+        step for step in DETECT_STEPS if str(step.get("uses", "")).startswith("actions/cache/save@")
     ]
 
     # Then: the seed cache key changes when its checked-in manifest changes
