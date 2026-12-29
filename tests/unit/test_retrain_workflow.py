@@ -49,7 +49,7 @@ def test_seeded_champion_exists_name_matches_promotion_guard() -> None:
 def test_promote_restores_exact_trained_silver_cache_before_cli() -> None:
     # Given: the promote job steps
     restore_steps = [
-        step for step in PROMOTE_STEPS if step.get("uses") == "actions/cache/restore@v4"
+        step for step in PROMOTE_STEPS if str(step.get("uses", "")).startswith("actions/cache/restore@")
     ]
 
     # When: its cache restore contract is located
@@ -108,7 +108,7 @@ def test_train_fails_closed_after_ingest_if_silver_lake_is_partial() -> None:
 
 def test_seed_cache_key_is_content_addressed() -> None:
     # Given: seed bootstrap cache-save steps
-    save_steps = [step for step in DETECT_STEPS if step.get("uses") == "actions/cache/save@v4"]
+    save_steps = [step for step in DETECT_STEPS if str(step.get("uses", "")).startswith("actions/cache/save@")]
 
     # Then: the seed cache key changes when its checked-in manifest changes
     assert len(save_steps) == 1
